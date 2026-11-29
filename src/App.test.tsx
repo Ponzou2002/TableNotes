@@ -45,3 +45,20 @@ describe('row keyboard operations', () => {
     expect(savedRows().map(r => [r.cells.title, r.parentId])).toEqual([['Parent', null], ['', 'parent'], ['Child', 'parent'], ['Last', 'parent']])
   })
 })
+
+describe('column resizing', () => {
+  it('updates the dragged column live, enforces the minimum, and saves its width', () => {
+    const { savedRows } = setup()
+    const handle = screen.getByRole('separator', { name: 'Titleの列幅を変更' })
+    const header = handle.closest('th')!
+    const table = header.closest('table')!
+    fireEvent.mouseDown(handle, { button: 0, clientX: 250 })
+    fireEvent.mouseMove(window, { clientX: 310 })
+    expect((table.querySelectorAll('col')[2] as HTMLElement).style.width).toBe('310px')
+    fireEvent.mouseMove(window, { clientX: 0 })
+    fireEvent.mouseUp(window)
+    expect((table.querySelectorAll('col')[2] as HTMLElement).style.width).toBe('80px')
+    expect(vi.mocked(localRepository.save).mock.lastCall![0].sheets[0].columns[0].width).toBe(80)
+    expect(savedRows()).toHaveLength(3)
+  })
+})

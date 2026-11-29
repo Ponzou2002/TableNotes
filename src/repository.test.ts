@@ -3,6 +3,18 @@ import { localRepository, toCSV } from './repository'
 import { seed } from './data'
 afterEach(() => vi.unstubAllGlobals())
 describe('workspace persistence', () => {
+  it('persists independent column widths per sheet and loads older columns without widths', () => {
+    const store = new Map<string, string>()
+    vi.stubGlobal('localStorage', { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => store.set(key, value) })
+    const workspace = seed()
+    workspace.sheets[0].columns[0].width = 320
+    workspace.sheets[1].columns[0].width = 120
+    localRepository.save(workspace)
+    const loaded = localRepository.load()
+    expect(loaded.sheets[0].columns[0].width).toBe(320)
+    expect(loaded.sheets[1].columns[0].width).toBe(120)
+    expect(loaded.sheets[0].columns[1].width).toBeUndefined()
+  })
   it('restores cell edits and newly added columns across loads', () => {
     const store = new Map<string, string>()
     vi.stubGlobal('localStorage', { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => store.set(key, value) })

@@ -1,5 +1,5 @@
 ﻿export type ColumnType = 'text' | 'status' | 'date'
-export type Column = { id: string; name: string; type: ColumnType }
+export type Column = { id: string; name: string; type: ColumnType; width?: number }
 export type Row = { id: string; cells: Record<string, string>; parentId: string | null; collapsed: boolean }
 export type Sheet = { id: string; name: string; description: string; icon: string; mainColumnId: string; columns: Column[]; rows: Row[] }
 export type Workspace = { version: 1; sheets: Sheet[] }

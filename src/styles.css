@@ -16,6 +16,9 @@ button:disabled:hover{background:none;color:inherit}
 .toolbar{flex-wrap:wrap}
 
 /* Keep the active cell visible even when focus moves to a toolbar control. */
+table{min-width:0}
+.column-resize{position:absolute;z-index:3;top:0;right:-4px;bottom:0;width:9px;cursor:col-resize;touch-action:none}
+.column-resize:hover::after{content:'';position:absolute;top:0;bottom:0;left:4px;width:2px;background:#b1de8c}
 td.active-cell{position:relative;z-index:1;background:#31492e;box-shadow:inset 0 0 0 2px #b1de8c}
 tr:hover td.active-cell,.selected-row td.active-cell{background:#31492e}
 .active-cell .cell-content>input:focus{background:transparent;outline:none}
