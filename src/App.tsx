@@ -1,21 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpDown, Check, CheckCheck, ChevronDown, ChevronRight, Download, Folder, IndentIncrease, IndentDecrease, LayoutGrid, List, ListFilter, MoreHorizontal, PanelLeftClose, Plus, Search, Table2, Trash2, X } from 'lucide-react'
-import { columnTypes, createSheet, seed, uid, type Column, type Row, type Sheet, type Workspace, type WorkspaceContents } from './data'
+import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpDown, Check, CheckCheck, ChevronDown, ChevronRight, Download, Folder, IndentIncrease, IndentDecrease, LayoutGrid, LayoutTemplate, List, ListFilter, MessageCircle, MoreHorizontal, PanelLeftClose, Plus, Search, Table2, Trash2, X } from 'lucide-react'
+import { cellValue, columnTypes, createSheet, seed, uid, type Column, type Row, type Sheet, type Workspace, type WorkspaceContents } from './data'
 import { localRepository, toCSV } from './repository'
 import { WorkspaceConflict } from './serverRepository'
 import GridCell from './GridCell'
 import DropdownListEditor from './DropdownListEditor'
+import ThreadPanel from './ThreadPanel'
 import { changeIndent, deleteRows, previousSibling, visibleRows } from './hierarchy'
 
 const emptySheet: Sheet = { id: '', name: '', description: '', icon: 'table', mainColumnId: '', columns: [], rows: [] }
-const defaultWorkspaceName = 'マイワークスペース'
+const defaultWorkspaceName = 'My Workspace'
 const sheetDragType = 'application/x-table-note-sheet'
 const MIN_COLUMN_WIDTH = 80
 const columnWidth = (column: Column, mainColumnId: string) => column.width ?? (column.id === mainColumnId ? 250 : column.type === 'date' ? 135 : 150)
-const serverSaveError = 'サーバーに保存できませんでした。'
+const serverSaveError = 'Could not save to the server.'
 type ServerWorkspace = { workspace: Workspace; save(workspace: Workspace): Promise<void> }
 export default function App({ server }: { server?: ServerWorkspace }) {
-  const [initial] = useState(() => { try { return { workspace: server?.workspace ?? localRepository.load(), error: '' } } catch { return { workspace: seed(), error: '保存データを読み込めませんでした。元のデータを保護するため自動保存を停止しています。' } } })
+  const [initial] = useState(() => { try { return { workspace: server?.workspace ?? localRepository.load(), error: '' } } catch { return { workspace: seed(), error: 'Could not load saved data. Autosave is paused to protect your data.' } } })
   const [savedWorkspace, setDocument] = useState<Workspace>(initial.workspace)
   const [workspaceId, setWorkspaceId] = useState<string | null>(null)
   const [homeView, setHomeView] = useState<'icons' | 'list'>('icons')
@@ -45,6 +46,9 @@ export default function App({ server }: { server?: ServerWorkspace }) {
   const [columnListId, setColumnListId] = useState('')
   const [listConfirmed, setListConfirmed] = useState(false)
   const [listEditor, setListEditor] = useState<{ id: string; fromColumn: boolean } | null>(null)
+  const [threadRowId, setThreadRowId] = useState<string | null>(null)
+  const threadTrigger = useRef<HTMLElement | null>(null)
+  const threadComposer = useRef<HTMLTextAreaElement>(null)
   const [originalColumnType, setOriginalColumnType] = useState<Column['type'] | null>(null)
   const columnNameInput = useRef<HTMLInputElement>(null)
   const columnTypeInput = useRef<HTMLButtonElement>(null)
@@ -68,13 +72,14 @@ export default function App({ server }: { server?: ServerWorkspace }) {
   const sheetIsEmpty = sheet.rows.length === 0
   const firstRow = useMemo<Row>(() => ({ id: uid(), parentId: null, collapsed: false, cells: {} }), [sheet.id, sheetIsEmpty])
   const showFirstRow = sheetIsEmpty && !query && !filter
+  const threadRow = sheet.rows.find(row => row.id === threadRowId) ?? (showFirstRow && firstRow.id === threadRowId ? firstRow : undefined)
   const folders = workspace.folders ?? []
   const lists = workspace.lists ?? []
   const openedList = lists.find(list => list.id === listEditor?.id)
   const optionsFor = (column: Column) => lists.find(list => list.id === column.listId)?.options ?? []
   const editableTypes: ReadonlyArray<{ value: Column['type']; label: string }> =
     sheet.columns.some(c => c.id === editingColumn && c.type === 'date')
-      ? [...columnTypes, { value: 'date', label: '日付（既存）' }]
+      ? [...columnTypes, { value: 'date', label: 'Date (legacy)' }]
       : columnTypes
   const statusColumn = sheet.columns.find(c => c.type === 'status')
   useEffect(() => {
@@ -93,7 +98,7 @@ export default function App({ server }: { server?: ServerWorkspace }) {
         setSaved(true)
         setError('')
       } catch {
-        setError('ブラウザに保存できませんでした。CSVでデータを退避してください。')
+        setError('Could not save to this browser. Export a CSV to keep a copy.')
         setSaved(false)
       }
       return
@@ -111,7 +116,7 @@ export default function App({ server }: { server?: ServerWorkspace }) {
         if (!current) return
         setSaved(false)
         setError(error instanceof WorkspaceConflict
-          ? '別の端末またはタブで更新されました。必要な編集内容を控えてから、ページを再読み込みしてください。'
+          ? 'This workspace was updated in another tab or on another device. Copy any unsaved changes, then reload.'
           : serverSaveError)
       }
     })
@@ -138,12 +143,27 @@ export default function App({ server }: { server?: ServerWorkspace }) {
     stopResizing.current = stop
     window.addEventListener('mousemove', move); window.addEventListener('mouseup', stop)
   }
-  const cell = (rowId: string, colId: string, value: string) => update(s => {
+  const updateRow = (rowId: string, change: (row: Row) => Row) => update(s => {
     if (rowId === firstRow.id && s.rows.length === 0) {
-      return { ...s, rows: [{ ...firstRow, cells: { [colId]: value } }] }
+      return { ...s, rows: [change(firstRow)] }
     }
-    return { ...s, rows: s.rows.map(r => r.id === rowId ? { ...r, cells: { ...r.cells, [colId]: value } } : r) }
+    return { ...s, rows: s.rows.map(r => r.id === rowId ? change(r) : r) }
   })
+  const cell = (rowId: string, colId: string, value: string) => updateRow(rowId, row => ({ ...row, cells: { ...row.cells, [colId]: value } }))
+  const postToRow = (rowId: string, text: string) => {
+    const post = { id: uid(), text, createdAt: new Date().toISOString() }
+    updateRow(rowId, row => ({ ...row, posts: [...(row.posts ?? []), post] }))
+  }
+  const closeThread = () => {
+    setThreadRowId(null)
+    threadTrigger.current?.focus()
+    threadTrigger.current = null
+  }
+  const openThread = (rowId: string, trigger: HTMLElement) => {
+    threadTrigger.current = trigger
+    if (threadRowId === rowId) threadComposer.current?.focus()
+    else setThreadRowId(rowId)
+  }
   const outline = showFirstRow ? [{ row: firstRow, depth: 0, hasChildren: false }] : visibleRows(sheet, query, filter, sort)
   const rows = outline.map(item => item.row)
   const focusedRowId = activeCell?.split(':')[0]
@@ -197,7 +217,7 @@ export default function App({ server }: { server?: ServerWorkspace }) {
     else row++
     if (rows[row] && sheet.columns[col]) setActiveCell(`${rows[row].id}:${sheet.columns[col].id}`)
   }
-  const switchSheet = (id: string) => { setActive(id); setQuery(''); setFilter(''); setSort(''); setSelected(new Set()); setPanel(null); setTreeMenu(null); setListEditor(null); setHeaderColumn(null); setActiveCell(null); setNewCell(null) }
+  const switchSheet = (id: string) => { setActive(id); setQuery(''); setFilter(''); setSort(''); setSelected(new Set()); setPanel(null); setTreeMenu(null); setListEditor(null); setThreadRowId(null); threadTrigger.current = null; setHeaderColumn(null); setActiveCell(null); setNewCell(null) }
   const openColumn = (column?: Column) => {
     setEditingColumn(column?.id ?? null)
     setName(column?.name ?? '')
@@ -207,6 +227,29 @@ export default function App({ server }: { server?: ServerWorkspace }) {
     setListConfirmed(false)
     if (column) setHeaderColumn(column.id)
     setPanel('column')
+  }
+  const deleteColumn = (column: Column) => {
+    if (sheet.columns.length <= 1) return
+    if (!window.confirm(`Delete column “${column.name}” and all its cell values?`)) return
+
+    const index = sheet.columns.findIndex(item => item.id === column.id)
+    const columns = sheet.columns.filter(item => item.id !== column.id)
+    const nextColumn = columns[index] ?? columns[columns.length - 1]
+    update(current => ({
+      ...current,
+      columns,
+      mainColumnId: current.mainColumnId === column.id ? columns[0].id : current.mainColumnId,
+      rows: current.rows.map(row => {
+        if (!Object.hasOwn(row.cells, column.id)) return row
+        const cells = { ...row.cells }
+        delete cells[column.id]
+        return { ...row, cells }
+      }),
+    }))
+    if (statusColumn?.id === column.id) setFilter('')
+    setNewCell(null)
+    setHeaderColumn(nextColumn.id)
+    setPanel(null)
   }
   const openList = (id: string, fromColumn = false) => {
     setListEditor({ id, fromColumn })
@@ -221,7 +264,7 @@ export default function App({ server }: { server?: ServerWorkspace }) {
     }
   }
   const createList = (fromColumn = false) => {
-    const list = { id: uid(), name: (fromColumn && name.trim()) || '新しいリスト', options: [] }
+    const list = { id: uid(), name: (fromColumn && name.trim()) || 'New list', options: [] }
     setSaved(false)
     setWorkspace(w => ({ ...w, lists: [...(w.lists ?? []), list] }))
     if (fromColumn) {
@@ -236,6 +279,10 @@ export default function App({ server }: { server?: ServerWorkspace }) {
       case 'Enter':
         event.preventDefault()
         openColumn(column)
+        break
+      case 'Delete':
+        event.preventDefault()
+        deleteColumn(column)
         break
       case 'ArrowLeft':
       case 'ArrowRight': {
@@ -277,7 +324,7 @@ export default function App({ server }: { server?: ServerWorkspace }) {
     setPanel('rename-workspace')
   }
   const deleteWorkspace = (id: string, title: string) => {
-    if (!window.confirm(`「${title}」を削除しますか？ 中のフォルダとシートもすべて削除されます。`)) return
+    if (!window.confirm(`Delete “${title}”? Its folders, sheets, and dropdown lists will also be deleted.`)) return
     setWorkspaceMenu(null)
     setSaved(false)
     setDocument(current => id
@@ -301,8 +348,8 @@ export default function App({ server }: { server?: ServerWorkspace }) {
     }
     const isInside = (s: Sheet) => Boolean(s.folderId && removed.has(s.folderId))
     const count = workspace.sheets.filter(isInside).length
-    const contents = removed.size > 1 || count ? ` 中のフォルダ${removed.size - 1}個とシート${count}枚も削除されます。` : ''
-    if (!window.confirm(`「${folderName}」を削除しますか？${contents}`)) return
+    const contents = removed.size > 1 || count ? ` Its subfolders and sheets will also be deleted.` : ''
+    if (!window.confirm(`Delete folder “${folderName}”?${contents}`)) return
     const remaining = workspace.sheets.filter(s => !isInside(s))
     setSaved(false)
     setTreeMenu(null)
@@ -314,7 +361,7 @@ export default function App({ server }: { server?: ServerWorkspace }) {
     if (isInside(sheet)) switchSheet(remaining[0]?.id ?? '')
   }
   const deleteSheet = (target: Sheet) => {
-    if (!window.confirm(`「${target.name}」を削除しますか？ シート内の行と列も削除されます。`)) return
+    if (!window.confirm(`Delete sheet “${target.name}”? Its rows and columns will also be deleted.`)) return
     const remaining = workspace.sheets.filter(s => s.id !== target.id)
     const index = workspace.sheets.indexOf(target)
     setSaved(false)
@@ -324,8 +371,8 @@ export default function App({ server }: { server?: ServerWorkspace }) {
   }
   const deleteList = (id: string, title: string) => {
     const used = workspace.sheets.some(s => s.columns.some(column => column.listId === id))
-    const linked = used ? ' 使用中の列はリスト未選択になります。入力済みのセル値は残ります。' : ''
-    if (!window.confirm(`選択肢リスト「${title}」を削除しますか？${linked}`)) return
+    const linked = used ? ' Columns using this list will be unlinked. Existing cell values will be kept.' : ''
+    if (!window.confirm(`Delete dropdown list “${title}”?${linked}`)) return
     setSaved(false)
     setTreeMenu(null)
     setWorkspace(w => ({
@@ -411,12 +458,12 @@ export default function App({ server }: { server?: ServerWorkspace }) {
           <button className="nav-item" aria-expanded={open} onClick={() => toggleFolder(folder.id)}>
             {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}<Folder size={16} /><span>{folder.name}</span>
           </button>
-          {treeMenuButton(menuKey, `${folder.name}のメニュー`)}
+          {treeMenuButton(menuKey, `Options for ${folder.name}`)}
         </div>
         {treeActions(menuKey, <>
-          <button className="tool" onClick={() => openCreate('folder', folder.id)}><Folder size={14} />フォルダを作成</button>
-          <button className="tool" onClick={() => openCreate('sheet', folder.id)}><Table2 size={14} />シートを作成</button>
-          <button className="tool danger" onClick={() => deleteFolder(folder.id, folder.name)}><Trash2 size={14} />フォルダを削除</button>
+          <button className="tool" onClick={() => openCreate('folder', folder.id)}><Folder size={14} />Create folder</button>
+          <button className="tool" onClick={() => openCreate('sheet', folder.id)}><Table2 size={14} />Create sheet</button>
+          <button className="tool danger" onClick={() => deleteFolder(folder.id, folder.name)}><Trash2 size={14} />Delete folder</button>
         </>)}
         {open && <div className="folder-sheets">{renderTree(folder.id)}</div>}
       </div>
@@ -428,9 +475,9 @@ export default function App({ server }: { server?: ServerWorkspace }) {
             event.dataTransfer.setData(sheetDragType, s.id)
             event.dataTransfer.effectAllowed = 'move'
           }} onDragEnd={() => setDropTarget(null)}><Table2 size={16} /><span>{s.name}</span></button>
-          {treeMenuButton(`sheet:${s.id}`, `${s.name}のシートメニュー`)}
+          {treeMenuButton(`sheet:${s.id}`, `Sheet options for ${s.name}`)}
         </div>
-        {treeActions(`sheet:${s.id}`, <button className="tool danger" onClick={() => deleteSheet(s)}><Trash2 size={14} />シートを削除</button>)}
+        {treeActions(`sheet:${s.id}`, <button className="tool danger" onClick={() => deleteSheet(s)}><Trash2 size={14} />Delete sheet</button>)}
       </div>
     ))}
   </>
@@ -446,11 +493,25 @@ export default function App({ server }: { server?: ServerWorkspace }) {
     setHeaderColumn(null)
     setActiveCell(`${row.id}:${sheet.mainColumnId}`)
   }
-  const exportCSV = () => { const url = URL.createObjectURL(new Blob([toCSV(sheet.columns, showFirstRow ? [] : rows)], { type: 'text/csv;charset=utf-8' })); const a = document.createElement('a'); a.href = url; a.download = `${sheet.name}.csv`; a.click(); URL.revokeObjectURL(url); setPanel(null) }
-  const completed = statusColumn ? sheet.rows.filter(r => r.cells[statusColumn.id] === '完了').length : 0
+  const exportCSV = () => {
+    const exportRows = showFirstRow ? [] : rows.map(row => ({
+      cells: Object.fromEntries(sheet.columns.map(column => [column.id, cellValue(row, column)])),
+    }))
+    const url = URL.createObjectURL(new Blob([toCSV(sheet.columns, exportRows)], { type: 'text/csv;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${sheet.name}.csv`
+    link.click()
+    URL.revokeObjectURL(url)
+    setPanel(null)
+  }
+  // Keep counting completed rows in workspaces created with the Japanese sample data.
+  const completed = statusColumn ? sheet.rows.filter(r => ['Done', '完了'].includes(r.cells[statusColumn.id])).length : 0
+  const rowCount = showFirstRow ? 0 : rows.length
+  const threadLabel = threadRow && (threadRow.cells[sheet.mainColumnId]?.trim() || `Row ${Math.max(1, sheet.rows.indexOf(threadRow) + 1)}`)
   const primaryItem = savedWorkspace.defaultWorkspaceDeleted ? [] : [{ id: '', name: primaryName, sheets: savedWorkspace.sheets }]
   const workspaceItems = [...primaryItem, ...(savedWorkspace.workspaces ?? [])]
-  const saveError = error && <div className="error-banner" role="alert">{error} {error === serverSaveError && <button className="tool" onClick={() => setSaveAttempt(attempt => attempt + 1)}>保存を再試行</button>}</div>
+  const saveError = error && <div className="error-banner" role="alert">{error} {error === serverSaveError && <button className="tool" onClick={() => setSaveAttempt(attempt => attempt + 1)}>Retry saving</button>}</div>
   return <>
     {workspaceId === null ? <main className="workspace-home">
       <header className="home-header">
@@ -459,56 +520,56 @@ export default function App({ server }: { server?: ServerWorkspace }) {
       {saveError}
       <section className="home-content" aria-labelledby="workspace-heading">
         <div className="home-toolbar">
-          <h1 id="workspace-heading">ワークスペース</h1>
+          <h1 id="workspace-heading">Workspaces</h1>
           <div className="home-controls">
-            <div className="view-toggle" role="group" aria-label="表示形式">
-              <button type="button" aria-pressed={homeView === 'icons'} onClick={() => setHomeView('icons')}><LayoutGrid size={16} />アイコン</button>
-              <button type="button" aria-pressed={homeView === 'list'} onClick={() => setHomeView('list')}><List size={16} />リスト</button>
+            <div className="view-toggle" role="group" aria-label="View">
+              <button type="button" aria-pressed={homeView === 'icons'} onClick={() => setHomeView('icons')}><LayoutGrid size={16} />Icons</button>
+              <button type="button" aria-pressed={homeView === 'list'} onClick={() => setHomeView('list')}><List size={16} />List</button>
             </div>
-            <button className="primary" onClick={() => openCreate('workspace')}><Plus size={16} />ワークスペースを作成</button>
+            <button className="primary" onClick={() => openCreate('workspace')}><Plus size={16} />Create workspace</button>
           </div>
         </div>
         <ul className={`workspace-list ${homeView}`}>
           {workspaceItems.map(item => <li key={item.id}>
-            <button className="workspace-entry" aria-label={`${item.name} ${item.sheets.length} シート`} onClick={() => openWorkspace(item.id)}>
-              <Folder size={homeView === 'icons' ? 46 : 20} /><span>{item.name}</span>
-              <small>{item.sheets.length} シート</small>
+            <button className="workspace-entry" aria-label={`${item.name} ${item.sheets.length} ${item.sheets.length === 1 ? 'sheet' : 'sheets'}`} onClick={() => openWorkspace(item.id)}>
+              <LayoutTemplate size={homeView === 'icons' ? 46 : 20} /><span>{item.name}</span>
+              <small>{item.sheets.length} Sheets</small>
             </button>
-            <button className="tool workspace-options" aria-label={`${item.name}のメニュー`} aria-expanded={workspaceMenu === item.id} onClick={() => setWorkspaceMenu(workspaceMenu === item.id ? null : item.id)}><MoreHorizontal size={18} /></button>
+            <button className="tool workspace-options" aria-label={`Options for ${item.name}`} aria-expanded={workspaceMenu === item.id} onClick={() => setWorkspaceMenu(workspaceMenu === item.id ? null : item.id)}><MoreHorizontal size={18} /></button>
             {workspaceMenu === item.id && <div className="workspace-options-menu" onKeyDown={event => { if (event.key === 'Escape') setWorkspaceMenu(null) }}>
-              <button className="tool" onClick={() => renameWorkspace(item.id, item.name)}>名前を変更</button>
-              <button className="tool danger" onClick={() => deleteWorkspace(item.id, item.name)}><Trash2 size={14} />ワークスペースを削除</button>
+              <button className="tool" onClick={() => renameWorkspace(item.id, item.name)}>Rename</button>
+              <button className="tool danger" onClick={() => deleteWorkspace(item.id, item.name)}><Trash2 size={14} />Delete workspace</button>
             </div>}
           </li>)}
         </ul>
-        {workspaceItems.length === 0 && <p className="home-empty">ワークスペースがありません</p>}
+        {workspaceItems.length === 0 && <p className="home-empty">No workspaces yet</p>}
       </section>
     </main> : <div className={`app ${sidebar ? '' : 'collapsed'}`}>
     <aside className="sidebar">
-      <button className="tool workspace-back" onClick={() => openWorkspace(null)}><ArrowLeft size={15} />ワークスペース一覧</button>
-      <button className="workspace-switch" aria-label="サイドバーを閉じる" onClick={() => setSidebar(false)}><Folder size={17} /><span>{workspaceName}</span><PanelLeftClose size={16} /></button>
-      <button className="quick-search" onClick={() => document.getElementById('table-search')?.focus()}><Search size={16} />ノートを検索<span>⌕</span></button>
-      <div className={`nav-label workspace-root ${dropTarget === '' ? 'drop-target' : ''}`} {...dropProps()}>ワークスペース直下</div>
+      <button className="tool workspace-back" onClick={() => openWorkspace(null)}><ArrowLeft size={15} />All workspaces</button>
+      <button className="workspace-switch" aria-label="Close sidebar" onClick={() => setSidebar(false)}><LayoutTemplate size={17} /><span>{workspaceName}</span><PanelLeftClose size={16} /></button>
+      <div className={`nav-label workspace-root ${dropTarget === '' ? 'drop-target' : ''}`} title="Drop a sheet here to move it out of a folder" {...dropProps()}>Workspace root</div>
       <div className="workspace-actions">
-        <button className="tool" onClick={() => openCreate('folder')}><Folder size={15} />フォルダを作成</button>
-        <button className="tool" onClick={() => openCreate('sheet')}><Table2 size={15} />シートを作成</button>
+        <button className="tool" onClick={() => openCreate('folder')}><Folder size={15} />Create folder</button>
+        <button className="tool" onClick={() => openCreate('sheet')}><Table2 size={15} />Create sheet</button>
       </div>
-      <nav aria-label="ワークスペースの項目">{renderTree()}</nav>
+      <nav aria-label="Workspace items">{renderTree()}</nav>
       <section className="sidebar-lists" aria-labelledby="list-heading">
-        <div className="nav-label"><span id="list-heading">選択肢リスト</span>
-          <button className="tool" aria-label="選択肢リストを作成" title="選択肢リストを作成" onClick={() => createList(listEditor?.fromColumn)}><Plus size={15} /></button>
+        <div className="nav-label"><span id="list-heading">Dropdown lists</span>
+          <button className="tool" aria-label="Create dropdown list" title="Create dropdown list" onClick={() => createList(listEditor?.fromColumn)}><Plus size={15} /></button>
         </div>
-        <nav aria-label="選択肢リストの一覧">{lists.map(list => <div key={list.id}>
+        <nav aria-label="Dropdown lists">{lists.map(list => <div key={list.id}>
           <div className="folder-row">
             <button className={`nav-item ${openedList?.id === list.id ? 'active' : ''}`} onClick={() => openList(list.id, listEditor?.fromColumn)}><List size={15} /><span>{list.name}</span></button>
-            {treeMenuButton(`list:${list.id}`, `${list.name}のリストメニュー`)}
+            {treeMenuButton(`list:${list.id}`, `List options for ${list.name}`)}
           </div>
-          {treeActions(`list:${list.id}`, <button className="tool danger" onClick={() => deleteList(list.id, list.name)}><Trash2 size={14} />選択肢リストを削除</button>)}
+          {treeActions(`list:${list.id}`, <button className="tool danger" onClick={() => deleteList(list.id, list.name)}><Trash2 size={14} />Delete dropdown list</button>)}
         </div>)}</nav>
       </section>
     </aside>
     <main>
-      <header className="topbar"><div>{!sidebar && <button aria-label="サイドバーを開く" onClick={() => setSidebar(true)}><LayoutGrid size={17} />{workspaceName}</button>}{sheet.id && <><Table2 size={14} /><span>{sheet.name}</span></>}</div><span className="save-state"><span className={error ? 'error-dot' : 'online-dot'} />{error ? '保存を確認してください' : saved ? 'すべて保存済み' : '保存中…'}</span></header>
+      <header className="topbar"><div>{!sidebar && <button aria-label="Open sidebar" onClick={() => setSidebar(true)}><LayoutGrid size={17} />{workspaceName}</button>}{sheet.id && <><Table2 size={14} /><span>{sheet.name}</span></>}</div><span className="save-state"><span className={error ? 'error-dot' : 'online-dot'} />{error ? 'Check save status' : saved ? 'All changes saved' : 'Saving…'}</span></header>
+      <div className="sheet-layout">
       <div className="page">
         {saveError}
         {openedList && listEditor ? <DropdownListEditor key={openedList.id} list={openedList} returnToColumn={listEditor.fromColumn}
@@ -519,20 +580,21 @@ export default function App({ server }: { server?: ServerWorkspace }) {
             setWorkspace(w => ({ ...w, lists: w.lists?.map(list => list.id === openedList.id ? { ...list, ...change } : list) }))
           }}
         /> : sheet.id ? <>
-        <div className="page-heading"><Table2 size={17} /><input aria-label="シート名" className="sheet-title" value={sheet.name} maxLength={80} onChange={e => update(s => ({ ...s, name: e.target.value }))} /><input className="description" aria-label="シートの説明" placeholder="シートの説明" value={sheet.description} onChange={e => update(s => ({ ...s, description: e.target.value }))} /><button className="icon-button" aria-label="シートのメニュー" onClick={() => setPanel(panel === 'menu' ? null : 'menu')}><MoreHorizontal size={19} /></button></div>
-        <div className="toolbar"><div className="toolbar-left"><button className="tool" aria-label="インデントを増やす" title="前の同階層の行の子にする（Ctrl＋]）" disabled={!hierarchyEditable || !targetId || !previousSibling(sheet.rows, targetId)} onClick={() => indent('in')}><IndentIncrease size={15} />インデント</button><button className="tool" aria-label="インデントを減らす" title="1階層上に戻す（Ctrl＋[）" disabled={!hierarchyEditable || !target?.parentId} onClick={() => indent('out')}><IndentDecrease size={15} />戻す</button><button className={filter ? 'tool active-tool' : 'tool'} onClick={() => setPanel(panel === 'filter' ? null : 'filter')}><ListFilter size={15} />フィルター{filter && <span className="filter-dot" />}</button><button className={`tool ${sort ? 'active-tool' : ''}`} onClick={() => setSort(sort === '' ? 'asc' : sort === 'asc' ? 'desc' : '')}>{sort === 'asc' ? <ArrowUp size={15} /> : sort === 'desc' ? <ArrowDown size={15} /> : <ArrowUpDown size={15} />}並べ替え</button>{selected.size > 0 && <button className="tool danger" onClick={() => { update(s => ({ ...s, rows: deleteRows(s.rows, selected) })); setSelected(new Set()) }}><Trash2 size={14} />{selected.size}行を削除</button>}</div><div className="toolbar-right"><label className="search"><Search size={15} /><input id="table-search" placeholder="シート内を検索" value={query} onChange={e => setQuery(e.target.value)} />{query && <button aria-label="検索をクリア" onClick={() => setQuery('')}><X size={13} /></button>}</label><button className="primary" onClick={addRow}><Plus size={16} />行を追加</button></div></div>
-        {panel === 'filter' && <div className="filter-panel"><span>{statusColumn?.name ?? 'ステータス'}</span><select aria-label="ステータスで絞り込む" value={filter} disabled={!statusColumn} onChange={e => setFilter(e.target.value)}><option value="">すべて</option>{statusColumn && optionsFor(statusColumn).map(option => <option key={option}>{option}</option>)}</select>{!statusColumn && <small>ドロップダウン列を追加すると利用できます。</small>}<button className="tool" onClick={() => { setFilter(''); setPanel(null) }}>クリア</button></div>}
+        <div className="page-heading"><Table2 size={17} /><input aria-label="Sheet name" className="sheet-title" value={sheet.name} maxLength={80} onChange={e => update(s => ({ ...s, name: e.target.value }))} /><input className="description" aria-label="Sheet description" placeholder="Sheet description" value={sheet.description} onChange={e => update(s => ({ ...s, description: e.target.value }))} /><button className="icon-button" aria-label="Sheet options" onClick={() => setPanel(panel === 'menu' ? null : 'menu')}><MoreHorizontal size={19} /></button></div>
+        <div className="toolbar"><div className="toolbar-left"><button className="tool" aria-label="Indent row" title="Indent under the previous sibling (Ctrl+])" disabled={!hierarchyEditable || !targetId || !previousSibling(sheet.rows, targetId)} onClick={() => indent('in')}><IndentIncrease size={15} />Indent</button><button className="tool" aria-label="Outdent row" title="Outdent one level (Ctrl+[)" disabled={!hierarchyEditable || !target?.parentId} onClick={() => indent('out')}><IndentDecrease size={15} />Outdent</button><button className={filter ? 'tool active-tool' : 'tool'} onClick={() => setPanel(panel === 'filter' ? null : 'filter')}><ListFilter size={15} />Filter{filter && <span className="filter-dot" />}</button><button className={`tool ${sort ? 'active-tool' : ''}`} onClick={() => setSort(sort === '' ? 'asc' : sort === 'asc' ? 'desc' : '')}>{sort === 'asc' ? <ArrowUp size={15} /> : sort === 'desc' ? <ArrowDown size={15} /> : <ArrowUpDown size={15} />}Sort</button>{selected.size > 0 && <button className="tool danger" onClick={() => { update(s => ({ ...s, rows: deleteRows(s.rows, selected) })); setSelected(new Set()) }}><Trash2 size={14} />Delete {selected.size} {selected.size === 1 ? 'row' : 'rows'}</button>}</div><div className="toolbar-right"><label className="search"><Search size={15} /><input id="table-search" placeholder="Search this sheet" value={query} onChange={e => setQuery(e.target.value)} />{query && <button aria-label="Clear search" onClick={() => setQuery('')}><X size={13} /></button>}</label><button className="primary" onClick={addRow}><Plus size={16} />Add row</button></div></div>
+        {panel === 'filter' && <div className="filter-panel"><span>{statusColumn?.name ?? 'Status'}</span><select aria-label="Filter by dropdown value" value={filter} disabled={!statusColumn} onChange={e => setFilter(e.target.value)}><option value="">All</option>{statusColumn && optionsFor(statusColumn).map(option => <option key={option}>{option}</option>)}</select>{!statusColumn && <small>Add a dropdown column to use filters.</small>}<button className="tool" onClick={() => { setFilter(''); setPanel(null) }}>Clear</button></div>}
         <div className="table-wrap">
-          <table style={{ width: 86 + sheet.columns.reduce((total, column) => total + columnWidth(column, sheet.mainColumnId), 0) }}>
+          <table style={{ width: 78 + sheet.columns.reduce((total, column) => total + columnWidth(column, sheet.mainColumnId), 0) }}>
             <colgroup>
-              <col style={{ width: 18 }} /><col style={{ width: 36 }} />
+              <col style={{ width: 18 }} />
+              <col style={{ width: 28 }} />
               {sheet.columns.map(c => <col key={c.id} style={{ width: columnWidth(c, sheet.mainColumnId) }} />)}
               <col style={{ width: 32 }} />
             </colgroup>
             <thead><tr>
               <th className="row-gutter">
                 {rows.length > 0 && !showFirstRow && <button
-                  aria-label="表示中の行をすべて選択"
+                  aria-label="Select all visible rows"
                   aria-pressed={rows.every(r => selected.has(r.id))}
                   onClick={() => setSelected(previous => {
                     const next = new Set(previous)
@@ -545,26 +607,26 @@ export default function App({ server }: { server?: ServerWorkspace }) {
                   })}
                 />}
               </th>
-              <th className="row-number">#</th>
+              <th className="thread-gutter" aria-label="Threads"><MessageCircle size={13} /></th>
               {sheet.columns.map((c, index) => <th
                 key={c.id}
                 ref={element => { if (element) headers.current.set(c.id, element); else headers.current.delete(c.id) }}
                 tabIndex={headerColumn === c.id || (!rows.length && index === 0) ? 0 : -1}
-                aria-label={`列名: ${c.name}`}
+                aria-label={`Column: ${c.name}`}
                 className={`column-header ${headerColumn === c.id || activeCell?.endsWith(`:${c.id}`) ? 'active-column' : ''}`}
                 onFocus={() => setHeaderColumn(c.id)}
                 onKeyDown={event => navigateHeader(event, c, index)}
               >
                 <span className="column-type" aria-hidden="true">{{ text: 'Aa', status: '▾', checkbox: '☑', thread: '▤', date: '▦' }[c.type]}</span>
-                <button className="column-name" tabIndex={-1} title={`${c.name}を編集（F2）`} onClick={() => openColumn(c)}>{c.name}</button>
-                <span className="column-resize" role="separator" aria-label={`${c.name}の列幅を変更`} aria-orientation="vertical" onMouseDown={e => resizeColumn(e, c)} />
+                <button className="column-name" tabIndex={-1} title={`Edit ${c.name} (F2)`} onClick={() => openColumn(c)}>{c.name}</button>
+                <span className="column-resize" role="separator" aria-label={`Resize ${c.name} column`} aria-orientation="vertical" onMouseDown={e => resizeColumn(e, c)} />
               </th>)}
-              <th className="add-column"><button aria-label="列を追加" onClick={() => openColumn()}><Plus size={16} /></button></th>
+              <th className="add-column"><button aria-label="Add column" onClick={() => openColumn()}><Plus size={16} /></button></th>
             </tr></thead>
             <tbody>{outline.map(({ row: r, depth, hasChildren }, index) => <tr key={r.id} className={selected.has(r.id) ? 'selected-row' : ''}>
               <td className="row-gutter">
                 {!showFirstRow && <button
-                  aria-label={`${index + 1}行目を選択`}
+                  aria-label={`Select row ${index + 1}`}
                   aria-pressed={selected.has(r.id)}
                   onClick={() => setSelected(previous => {
                     const next = new Set(previous)
@@ -574,16 +636,24 @@ export default function App({ server }: { server?: ServerWorkspace }) {
                   })}
                 />}
               </td>
-              <td className={`row-number ${focusedRowId === r.id ? 'active-row-number' : ''}`}>{index + 1}</td>
+              <td className="thread-gutter">
+                <button type="button" title="Open thread" aria-label={`Open thread for row ${index + 1}`} aria-expanded={threadRowId === r.id}
+                  className={r.posts?.length ? 'has-posts' : undefined} onClick={event => {
+                    if (threadRowId === r.id) closeThread()
+                    else openThread(r.id, event.currentTarget)
+                  }}
+                ><MessageCircle size={14} /></button>
+              </td>
               {sheet.columns.map(c => {
                 const key = `${r.id}:${c.id}`
-                return <GridCell key={c.id} column={c} options={c.type === 'status' ? optionsFor(c) : undefined} value={r.cells[c.id] ?? ''} label={`${index + 1}行目 ${c.name}`}
+                return <GridCell key={c.id} column={c} options={c.type === 'status' ? optionsFor(c) : undefined} value={cellValue(r, c)} label={`Row ${index + 1} ${c.name}`}
                   active={!headerColumn && activeCell === key} autoEdit={newCell === key}
                   entry={!activeCell && index === 0 && c.id === sheet.columns[0].id}
                   autoFocus={showFirstRow && !activeCell && !headerColumn && index === 0 && c.id === sheet.columns[0].id}
                   main={c.id === sheet.mainColumnId} depth={depth} hasChildren={hasChildren}
                   expanded={Boolean(query || filter) || !r.collapsed} canToggle={!query && !filter}
                   onSelect={() => { if (newCell !== key) setNewCell(null); setHeaderColumn(null); setActiveCell(key) }}
+                  onOpenThread={trigger => openThread(r.id, trigger)}
                   onCommit={value => cell(r.id, c.id, value)}
                   onToggle={() => update(s => ({ ...s, rows: s.rows.map(row => row.id === r.id ? { ...row, collapsed: !row.collapsed } : row) }))}
                   onIndent={direction => { if (selected.size === 0 || (selected.size === 1 && selected.has(r.id))) indent(direction, r.id) }}
@@ -593,16 +663,19 @@ export default function App({ server }: { server?: ServerWorkspace }) {
               <td />
             </tr>)}</tbody>
           </table>
-          {rows.length === 0 && <div className="empty"><p>一致する行がありません</p></div>}
-          <button className="add-row" onClick={addRow}><Plus size={15} />新しい行を追加</button>
+          {rows.length === 0 && <div className="empty"><p>No matching rows</p></div>}
+          <button className="add-row" onClick={addRow}><Plus size={15} />Add new row</button>
         </div>
-        <div className="table-footer"><span>{showFirstRow ? 0 : rows.length} 件のレコード{selected.size > 0 && ` · ${selected.size} 件選択中`}</span><span><CheckCheck size={13} />{completed} 件完了<span className="footer-separator">|</span>F2：編集 · Page Up：列ヘッダー</span></div>
-        <nav className="sheet-tabs" aria-label="シート">{workspace.sheets.map(s => <button key={s.id} className={`sheet-tab ${s.id === sheet.id ? 'active' : ''}`} aria-current={s.id === sheet.id ? 'page' : undefined} onClick={() => switchSheet(s.id)}><Table2 size={14} /><span>{s.name}</span><span className="sheet-tab-count">{s.rows.length}</span></button>)}<button className="sheet-tab-add" title="シートを追加" aria-label="シートを追加" onClick={() => openCreate('sheet', sheet.folderId)}><Plus size={17} /></button></nav>
-        </> : <div className="empty"><Table2 size={28} /><h3>シートがありません</h3><button className="primary" onClick={() => openCreate('sheet')}>シートを作成</button></div>}
+        <div className="table-footer"><span>{rowCount} {rowCount === 1 ? 'row' : 'rows'}{selected.size > 0 && ` · ${selected.size} selected`}</span><span><CheckCheck size={13} />{completed} complete<span className="footer-separator">|</span>F2: Edit · Page Up: Column header</span></div>
+        <nav className="sheet-tabs" aria-label="Sheets">{workspace.sheets.map(s => <button key={s.id} className={`sheet-tab ${s.id === sheet.id ? 'active' : ''}`} aria-current={s.id === sheet.id ? 'page' : undefined} onClick={() => switchSheet(s.id)}><Table2 size={14} /><span>{s.name}</span><span className="sheet-tab-count">{s.rows.length}</span></button>)}<button className="sheet-tab-add" title="Add sheet" aria-label="Add sheet" onClick={() => openCreate('sheet', sheet.folderId)}><Plus size={17} /></button></nav>
+        </> : <div className="empty"><Table2 size={28} /><h3>No sheets yet</h3><button className="primary" onClick={() => openCreate('sheet')}>Create sheet</button></div>}
+      </div>
+      {threadRow && threadLabel && !openedList && <ThreadPanel key={threadRow.id} rowLabel={threadLabel}
+        posts={threadRow.posts ?? []} composer={threadComposer} onClose={closeThread} onPost={text => postToRow(threadRow.id, text)} />}
       </div>
     </main>
     </div>}
-    {panel === 'menu' && <div className="menu-popover"><button onClick={exportCSV}><Download size={16} />表示中の行をCSVで書き出す</button><button className="danger" onClick={() => deleteSheet(sheet)}><Trash2 size={16} />シートを削除</button><button onClick={() => setPanel(null)}><X size={16} />閉じる</button></div>}
+    {panel === 'menu' && <div className="menu-popover"><button onClick={exportCSV}><Download size={16} />Export visible rows as CSV</button><button className="danger" onClick={() => deleteSheet(sheet)}><Trash2 size={16} />Delete sheet</button><button onClick={() => setPanel(null)}><X size={16} />Close</button></div>}
     {(panel === 'workspace' || panel === 'rename-workspace' || panel === 'sheet' || panel === 'folder' || panel === 'column') && (
       <div className="modal-backdrop" onClick={() => setPanel(null)}>
         <form className="modal" role="dialog" aria-modal="true" aria-labelledby="create-title" onClick={e => e.stopPropagation()} onKeyDown={e => { if (e.key === 'Escape') setPanel(null) }} onKeyDownCapture={event => {
@@ -611,18 +684,18 @@ export default function App({ server }: { server?: ServerWorkspace }) {
           event.stopPropagation()
           event.currentTarget.requestSubmit()
         }} onSubmit={submitCreate}>
-          <div className="modal-heading"><h2 id="create-title">{{ workspace: '新しいワークスペース', 'rename-workspace': 'ワークスペース名を変更', sheet: '新しいシート', folder: '新しいフォルダ', column: editingColumn ? '列を編集' : '列を追加' }[panel]}</h2><button type="button" aria-label="閉じる" onClick={() => setPanel(null)}><X size={18} /></button></div>
-          <label>名前<input ref={columnNameInput} autoFocus required maxLength={80} value={name} onChange={e => setName(e.target.value)} onKeyDown={event => {
+          <div className="modal-heading"><h2 id="create-title">{{ workspace: 'New workspace', 'rename-workspace': 'Rename workspace', sheet: 'New sheet', folder: 'New folder', column: editingColumn ? 'Edit column' : 'Add column' }[panel]}</h2><button type="button" aria-label="Close" onClick={() => setPanel(null)}><X size={18} /></button></div>
+          <label>Name<input ref={columnNameInput} autoFocus required maxLength={80} value={name} onChange={e => setName(e.target.value)} onKeyDown={event => {
             if (panel === 'column' && (event.key === 'Enter' || event.key === 'ArrowDown') && !event.nativeEvent.isComposing && event.keyCode !== 229) {
               event.preventDefault()
               columnTypeInput.current?.focus()
             }
           }} /></label>
-          {panel === 'sheet' && folders.length > 0 && <label>作成先<select value={createIn} onChange={e => setCreateIn(e.target.value)}><option value="">ワークスペース直下</option>{folders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}</select></label>}
+          {panel === 'sheet' && folders.length > 0 && <label>Location<select value={createIn} onChange={e => setCreateIn(e.target.value)}><option value="">Workspace root</option>{folders.map(folder => <option key={folder.id} value={folder.id}>{folder.name}</option>)}</select></label>}
           {panel === 'column' && <div className="column-type-field">
-            <span id="column-type-label">列タイプ</span>
+            <span id="column-type-label">Column type</span>
             <button type="button" className="tool column-type-button" ref={columnTypeInput} aria-labelledby="column-type-label column-type-value"
-              aria-expanded={originalColumnType !== null} title="F2で列タイプを編集" onClick={() => setOriginalColumnType(columnType)}
+              aria-expanded={originalColumnType !== null} title="Press F2 to edit the column type" onClick={() => setOriginalColumnType(columnType)}
               onKeyDown={event => {
                 if (event.key === 'F2') {
                   event.preventDefault()
@@ -635,7 +708,7 @@ export default function App({ server }: { server?: ServerWorkspace }) {
               }}>
               <span id="column-type-value">{editableTypes.find(type => type.value === columnType)?.label}</span><ChevronDown size={14} />
             </button>
-            {originalColumnType !== null && <select aria-label="列タイプの選択肢" autoFocus size={editableTypes.length} value={columnType}
+            {originalColumnType !== null && <select aria-label="Column type options" autoFocus size={editableTypes.length} value={columnType}
               onChange={event => setColumnType(event.target.value as Column['type'])} onBlur={() => setOriginalColumnType(null)}
               onKeyDown={event => {
                 if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
@@ -656,7 +729,7 @@ export default function App({ server }: { server?: ServerWorkspace }) {
             </select>}
           </div>}
           {panel === 'column' && columnType === 'status' && <>
-            <label>使用するリスト<select ref={columnListInput} value={columnListId} onChange={event => {
+            <label>List source<select ref={columnListInput} value={columnListId} onChange={event => {
               setColumnListId(event.target.value)
               setListConfirmed(false)
             }} onKeyDown={event => {
@@ -672,7 +745,7 @@ export default function App({ server }: { server?: ServerWorkspace }) {
                 createListButton.current?.focus()
               }
             }}>
-              <option value="">リスト未選択</option>
+              <option value="">No list selected</option>
               {lists.map(list => <option key={list.id} value={list.id}>{list.name}</option>)}
             </select></label>
             <div className="column-list-actions">
@@ -682,12 +755,20 @@ export default function App({ server }: { server?: ServerWorkspace }) {
                   const next = event.key === 'ArrowDown' ? saveColumnButton.current : columnListInput.current
                   next?.focus()
                 }
-              }}><Plus size={15} />新しいリストを作成</button>
-              {columnListId && <button type="button" className="tool" onClick={() => openList(columnListId, true)}>選択肢を編集</button>}
+              }}><Plus size={15} />Create a new list</button>
+              {columnListId && <button type="button" className="tool" onClick={() => openList(columnListId, true)}>Edit options</button>}
             </div>
           </>}
-          {panel === 'column' && columnType === 'thread' && <p>スレッドの編集機能は準備中です。</p>}
-          <button ref={saveColumnButton} className="primary" type="submit"><Check size={16} />{panel === 'rename-workspace' || (panel === 'column' && editingColumn) ? '保存する' : '作成する'}</button>
+          {panel === 'column' && columnType === 'thread' && <p>Shows the latest post from each row’s thread. This column is read-only.</p>}
+          {panel === 'column' && editingColumn && <button type="button" className="tool danger delete-column"
+            disabled={sheet.columns.length <= 1}
+            title={sheet.columns.length <= 1 ? 'A sheet needs at least one column' : undefined}
+            onClick={() => {
+              const column = sheet.columns.find(item => item.id === editingColumn)
+              if (column) deleteColumn(column)
+            }}
+          ><Trash2 size={15} />Delete column</button>}
+          <button ref={saveColumnButton} className="primary" type="submit"><Check size={16} />{panel === 'rename-workspace' || (panel === 'column' && editingColumn) ? 'Save' : 'Create'}</button>
         </form>
       </div>
     )}

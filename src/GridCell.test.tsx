@@ -4,17 +4,33 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import GridCell from './GridCell'
 
 afterEach(cleanup)
-function setup(type: 'text' | 'date' | 'status' = 'text', options = ['未着手', '完了']) {
+function setup(type: 'text' | 'date' | 'status' = 'text', options = ['Not started', 'Done']) {
   const onCommit = vi.fn(), onNavigate = vi.fn(), onIndent = vi.fn()
-  render(<table><tbody><tr><GridCell column={{ id: 'title', name: 'タイトル', type }} options={options} value={type === 'status' ? '未着手' : '元の値'} label="1行目 タイトル" active entry main depth={0} hasChildren={false} expanded={false} canToggle onSelect={() => {}} onCommit={onCommit} onToggle={() => {}} onNavigate={onNavigate} onIndent={onIndent} /></tr></tbody></table>)
+  render(<table><tbody><tr><GridCell column={{ id: 'title', name: 'Title', type }} options={options} value={type === 'status' ? 'Not started' : '元の値'} label="Row 1 Title" active entry main depth={0} hasChildren={false} expanded={false} canToggle onSelect={() => {}} onCommit={onCommit} onToggle={() => {}} onNavigate={onNavigate} onIndent={onIndent} /></tr></tbody></table>)
   return { td: screen.getByRole('cell'), onCommit, onNavigate, onIndent }
 }
 describe('cell selection and editing', () => {
+  it('inserts a line break at the selection with Alt+Enter and commits the multiline value with Enter', () => {
+    const { td, onCommit, onNavigate } = setup()
+    fireEvent.keyDown(td, { key: 'F2' })
+    const editor = screen.getByRole('textbox') as HTMLTextAreaElement
+    fireEvent.change(editor, { target: { value: 'first replace second' } })
+    editor.setSelectionRange(5, 14)
+    fireEvent.keyDown(editor, { key: 'Enter', altKey: true })
+    expect(editor.value).toBe('first\nsecond')
+    expect(editor.selectionStart).toBe(6)
+    expect(onCommit).not.toHaveBeenCalled()
+    expect(onNavigate).not.toHaveBeenCalled()
+    fireEvent.keyDown(editor, { key: 'Enter' })
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith('first\nsecond')
+    expect(onNavigate).toHaveBeenCalledExactlyOnceWith('Enter', false)
+  })
+
   it('offers no choices when no list is configured and preserves a stored value', () => {
     const { td, onCommit } = setup('status', [])
     fireEvent.keyDown(td, { key: 'F2' })
     expect(screen.queryByRole('listbox')).toBeNull()
-    expect(td.textContent).toContain('未着手')
+    expect(td.textContent).toContain('Not started')
     expect(onCommit).not.toHaveBeenCalled()
   })
   it.each(['Delete', 'Backspace'])('clears the selected cell with %s without entering edit mode', key => {
@@ -74,9 +90,9 @@ describe('cell selection and editing', () => {
   it('commits when focus leaves the cell', () => {
     const { td, onCommit } = setup()
     fireEvent.keyDown(td, { key: 'F2' })
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: '保存する値' } })
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Save値' } })
     fireEvent.blur(screen.getByRole('textbox'), { relatedTarget: document.body })
-    expect(onCommit).toHaveBeenCalledExactlyOnceWith('保存する値')
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith('Save値')
   })
   it('navigates in selection mode but leaves arrow keys to the editor in edit mode', () => {
     const { td, onNavigate } = setup()
@@ -102,10 +118,10 @@ describe('cell selection and editing', () => {
     expect(screen.queryByRole('listbox')).toBeNull()
     fireEvent.keyDown(td, { key: 'F2' })
     const editor = screen.getByRole('listbox')
-    fireEvent.change(editor, { target: { value: '完了' } })
+    fireEvent.change(editor, { target: { value: 'Done' } })
     fireEvent.keyDown(editor, { key: 'Escape' })
     expect(onCommit).not.toHaveBeenCalled()
-    expect(td.textContent).toContain('未着手')
+    expect(td.textContent).toContain('Not started')
   })
   it('allows double-click editing and commits on Shift+Tab', () => {
     const { td, onCommit, onNavigate } = setup()

@@ -52,7 +52,7 @@ describe('workspace persistence', () => {
     const [a, b] = workspace.sheets[0].rows
     a.parentId = b.id; b.parentId = a.id
     vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(workspace) })
-    expect(() => localRepository.load()).toThrow('親子関係が不正です。')
+    expect(() => localRepository.load()).toThrow('Invalid parent-child relationship.')
   })
 })
 describe('CSV export', () => {

@@ -1,4 +1,4 @@
-import type { Row, Sheet } from './data'
+import { cellValue, type Row, type Sheet } from './data'
 
 export function childrenOf(rows: Row[], parentId: string | null) {
   return rows.filter(r => r.parentId === parentId)
@@ -41,10 +41,12 @@ export type OutlineRow = { row: Row; depth: number; hasChildren: boolean }
 export function visibleRows(sheet: Sheet, query: string, status: string, sort: '' | 'asc' | 'desc'): OutlineRow[] {
   const byId = new Map(sheet.rows.map(r => [r.id, r]))
   const statusColumn = sheet.columns.find(c => c.type === 'status')
+  const mainColumn = sheet.columns.find(c => c.id === sheet.mainColumnId)
+  const needle = query.toLowerCase()
   const searching = Boolean(query || status)
   const included = new Set<string>()
   for (const r of sheet.rows) {
-    if ((!query || Object.values(r.cells).some(v => v.toLowerCase().includes(query.toLowerCase()))) && (!status || !statusColumn || r.cells[statusColumn.id] === status)) {
+    if ((!query || sheet.columns.some(c => cellValue(r, c).toLowerCase().includes(needle))) && (!status || !statusColumn || r.cells[statusColumn.id] === status)) {
       let current: Row | undefined = r
       while (current && !included.has(current.id)) { included.add(current.id); current = current.parentId ? byId.get(current.parentId) : undefined }
     }
@@ -52,7 +54,7 @@ export function visibleRows(sheet: Sheet, query: string, status: string, sort: '
   const result: OutlineRow[] = []
   const visit = (parentId: string | null, depth: number) => {
     const siblings = childrenOf(sheet.rows, parentId)
-    if (sort) siblings.sort((a, b) => (a.cells[sheet.mainColumnId] ?? '').localeCompare(b.cells[sheet.mainColumnId] ?? '', 'ja') * (sort === 'asc' ? 1 : -1))
+    if (sort && mainColumn) siblings.sort((a, b) => cellValue(a, mainColumn).localeCompare(cellValue(b, mainColumn), 'ja') * (sort === 'asc' ? 1 : -1))
     for (const row of siblings) {
       if (!included.has(row.id)) continue
       const hasChildren = sheet.rows.some(r => r.parentId === row.id)

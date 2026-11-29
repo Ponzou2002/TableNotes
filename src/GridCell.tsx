@@ -8,6 +8,7 @@ type Props = {
   options?: string[]
   main: boolean; depth: number; hasChildren: boolean; expanded: boolean; canToggle: boolean
   onSelect(): void; onCommit(value: string): void; onToggle(): void
+  onOpenThread?(trigger: HTMLTableCellElement): void
   onNavigate(key: string, backwards: boolean): void; onIndent(direction: 'in' | 'out'): void
 }
 
@@ -17,7 +18,7 @@ export default function GridCell(props: Props) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(value)
   const cellRef = useRef<HTMLTableCellElement>(null)
-  const editorRef = useRef<HTMLInputElement | HTMLSelectElement | null>(null)
+  const editorRef = useRef<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null>(null)
   const editingRef = useRef(false)
 
   useEffect(() => { if (active || props.autoFocus) cellRef.current?.focus() }, [active, props.autoFocus])
@@ -27,7 +28,7 @@ export default function GridCell(props: Props) {
     if (editing) {
       editorRef.current?.focus()
       const editor = editorRef.current
-      if (editor instanceof HTMLInputElement && editor.type === 'text') editor.setSelectionRange(editor.value.length, editor.value.length)
+      if (editor instanceof HTMLTextAreaElement) editor.setSelectionRange(editor.value.length, editor.value.length)
     }
   }, [editing])
   const begin = (initialValue = value) => {
@@ -51,11 +52,11 @@ export default function GridCell(props: Props) {
     ? (value ? <span className={`status status-${options.indexOf(value)}`}><span />{value}</span> : null)
     : <span className="cell-value">{value}</span>
   return <td ref={cellRef} tabIndex={active || props.entry ? 0 : -1}
-    aria-label={`${props.label}: ${column.type === 'checkbox' ? (value === 'true' ? 'チェックあり' : 'チェックなし') : value || '空欄'}${editing ? '（編集中）' : ''}`}
-    className={`${props.main ? 'first-cell' : ''} ${column.type === 'status' ? 'status-cell' : ''} ${active ? 'active-cell' : ''} ${editing ? 'editing-cell' : ''}`}
+    aria-label={`${props.label}: ${column.type === 'checkbox' ? (value === 'true' ? 'checked' : 'unchecked') : value || 'blank'}${column.type === 'thread' ? ' (read-only)' : editing ? ' (editing)' : ''}`}
+    className={`${props.main ? 'first-cell' : ''} ${column.type === 'status' ? 'status-cell' : ''} ${column.type === 'text' || column.type === 'thread' ? 'text-cell' : ''} ${active ? 'active-cell' : ''} ${editing ? 'editing-cell' : ''}`}
     onFocus={props.onSelect}
-    onClick={e => { if (!editingRef.current && !(e.target as HTMLElement).closest('button,input')) { props.onSelect(); cellRef.current?.focus() } }}
-    onDoubleClick={e => { if (!(e.target as HTMLElement).closest('button,input')) begin() }}
+    onClick={e => { if (!editingRef.current && !(e.target as HTMLElement).closest('button,input,textarea')) { props.onSelect(); cellRef.current?.focus() } }}
+    onDoubleClick={e => { if (!(e.target as HTMLElement).closest('button,input,textarea')) begin() }}
     onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) finish(true, false) }}
     onKeyDown={e => {
       if (e.nativeEvent.isComposing || e.keyCode === 229 || e.key === 'Process') {
@@ -66,11 +67,19 @@ export default function GridCell(props: Props) {
         e.preventDefault()
         if (editingRef.current) finish(true)
         else if (column.type === 'checkbox') toggleCheckbox()
+        else if (column.type === 'thread') props.onOpenThread?.(e.currentTarget)
         else begin()
         return
       }
       if (editingRef.current) {
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false) }
+        else if (e.key === 'Enter' && e.altKey && e.target instanceof HTMLTextAreaElement) {
+          e.preventDefault()
+          const editor = e.target
+          const { selectionStart, selectionEnd } = editor
+          flushSync(() => setDraft(draft.slice(0, selectionStart) + '\n' + draft.slice(selectionEnd)))
+          editor.setSelectionRange(selectionStart + 1, selectionStart + 1)
+        }
         else if (e.key === 'Enter' || e.key === 'Tab' || e.key === 'Insert' || e.key === 'PageUp') {
           e.preventDefault()
           finish(true)
@@ -95,10 +104,14 @@ export default function GridCell(props: Props) {
       }
     }}>
     <div className="cell-content" style={props.main ? { paddingLeft: props.depth * 18 } : undefined}>
-      {props.main && (props.hasChildren ? <button tabIndex={-1} className="outline-toggle" aria-label={props.expanded ? '子行を折りたたむ' : '子行を展開'} aria-expanded={props.expanded} disabled={!props.canToggle} onClick={props.onToggle}>{props.expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}</button> : <span className="outline-spacer" />)}
+      {props.main && (props.hasChildren ? <button tabIndex={-1} className="outline-toggle" aria-label={props.expanded ? 'Collapse child rows' : 'Expand child rows'} aria-expanded={props.expanded} disabled={!props.canToggle} onClick={props.onToggle}>{props.expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}</button> : <span className="outline-spacer" />)}
       {editing ? column.type === 'status'
-        ? <select size={Math.max(2, Math.min(options.length, 8))} ref={el => { editorRef.current = el }} aria-label={`${props.label}を編集`} value={draft} onChange={e => setDraft(e.target.value)}><option value="" hidden disabled />{value && !options.includes(value) && <option value={value} hidden>{value}</option>}{options.map(option => <option key={option}>{option}</option>)}</select>
-        : <input ref={el => { editorRef.current = el }} aria-label={`${props.label}を編集`} type={column.type === 'date' ? 'date' : 'text'} value={draft} onChange={e => setDraft(e.target.value)} />
+        ? <select size={Math.max(2, Math.min(options.length, 8))} ref={el => { editorRef.current = el }} aria-label={`Edit ${props.label}`} value={draft} onChange={e => setDraft(e.target.value)}><option value="" hidden disabled />{value && !options.includes(value) && <option value={value} hidden>{value}</option>}{options.map(option => <option key={option}>{option}</option>)}</select>
+        : column.type === 'text' ? <div className="text-editor">
+          <div className="text-editor-measure" aria-hidden="true">{draft}{'\u200b'}</div>
+          <textarea ref={el => { editorRef.current = el }} rows={1} aria-label={`Edit ${props.label}`} value={draft} onChange={e => setDraft(e.target.value)} />
+        </div>
+        : <input ref={el => { editorRef.current = el }} aria-label={`Edit ${props.label}`} type="date" value={draft} onChange={e => setDraft(e.target.value)} />
         : displayedValue}
     </div>
   </td>
