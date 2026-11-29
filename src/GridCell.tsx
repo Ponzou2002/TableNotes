@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
-import { statuses, type Column } from './data'
+import { flushSync } from 'react-dom'
+import type { Column } from './data'
 
 type Props = {
-  column: Column; value: string; label: string; active: boolean; entry: boolean; autoEdit?: boolean
+  column: Column; value: string; label: string; active: boolean; entry: boolean; autoEdit?: boolean; autoFocus?: boolean
+  options?: string[]
   main: boolean; depth: number; hasChildren: boolean; expanded: boolean; canToggle: boolean
   onSelect(): void; onCommit(value: string): void; onToggle(): void
   onNavigate(key: string, backwards: boolean): void; onIndent(direction: 'in' | 'out'): void
@@ -11,14 +13,16 @@ type Props = {
 
 export default function GridCell(props: Props) {
   const { column, value, active } = props
+  const options = props.options ?? []
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(value)
   const cellRef = useRef<HTMLTableCellElement>(null)
   const editorRef = useRef<HTMLInputElement | HTMLSelectElement | null>(null)
   const editingRef = useRef(false)
 
-  useEffect(() => { if (active) cellRef.current?.focus() }, [active])
-  useEffect(() => { if (props.autoEdit && active) { setDraft(value); editingRef.current = true; setEditing(true) } }, [props.autoEdit, active])
+  useEffect(() => { if (active || props.autoFocus) cellRef.current?.focus() }, [active, props.autoFocus])
+  const canEdit = column.type === 'text' || column.type === 'date' || (column.type === 'status' && options.length > 0)
+  useEffect(() => { if (props.autoEdit && active && canEdit) { setDraft(value); editingRef.current = true; setEditing(true) } }, [props.autoEdit, active, canEdit])
   useEffect(() => {
     if (editing) {
       editorRef.current?.focus()
@@ -26,7 +30,13 @@ export default function GridCell(props: Props) {
       if (editor instanceof HTMLInputElement && editor.type === 'text') editor.setSelectionRange(editor.value.length, editor.value.length)
     }
   }, [editing])
-  const begin = () => { props.onSelect(); setDraft(value); editingRef.current = true; setEditing(true) }
+  const begin = (initialValue = value) => {
+    if (!canEdit || editingRef.current) return
+    props.onSelect()
+    setDraft(initialValue)
+    editingRef.current = true
+    setEditing(true)
+  }
   const finish = (commit: boolean, focus = true) => {
     if (!editingRef.current) return
     editingRef.current = false
@@ -34,33 +44,60 @@ export default function GridCell(props: Props) {
     if (commit && draft !== value) props.onCommit(draft)
     if (focus) cellRef.current?.focus()
   }
-  const displayedValue = column.type === 'status'
-    ? <span className={`status status-${statuses.indexOf(value)}`}><span />{value || '未設定'}</span>
+  const toggleCheckbox = () => props.onCommit(value === 'true' ? 'false' : 'true')
+  const displayedValue = column.type === 'checkbox'
+    ? <input type="checkbox" className="value-checkbox" tabIndex={-1} aria-label={props.label} checked={value === 'true'} onChange={toggleCheckbox} />
+    : column.type === 'status'
+    ? (value ? <span className={`status status-${options.indexOf(value)}`}><span />{value}</span> : null)
     : <span className="cell-value">{value}</span>
   return <td ref={cellRef} tabIndex={active || props.entry ? 0 : -1}
-    aria-label={`${props.label}: ${value || '空欄'}${editing ? '（編集中）' : ''}`}
+    aria-label={`${props.label}: ${column.type === 'checkbox' ? (value === 'true' ? 'チェックあり' : 'チェックなし') : value || '空欄'}${editing ? '（編集中）' : ''}`}
     className={`${props.main ? 'first-cell' : ''} ${column.type === 'status' ? 'status-cell' : ''} ${active ? 'active-cell' : ''} ${editing ? 'editing-cell' : ''}`}
     onFocus={props.onSelect}
-    onClick={e => { if (!editingRef.current && !(e.target as HTMLElement).closest('button')) { props.onSelect(); cellRef.current?.focus() } }}
-    onDoubleClick={e => { if (!(e.target as HTMLElement).closest('button')) begin() }}
+    onClick={e => { if (!editingRef.current && !(e.target as HTMLElement).closest('button,input')) { props.onSelect(); cellRef.current?.focus() } }}
+    onDoubleClick={e => { if (!(e.target as HTMLElement).closest('button,input')) begin() }}
     onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) finish(true, false) }}
     onKeyDown={e => {
-      if (e.nativeEvent.isComposing || e.keyCode === 229) return
-      if (e.key === 'F2') { e.preventDefault(); if (!editingRef.current) begin(); return }
+      if (e.nativeEvent.isComposing || e.keyCode === 229 || e.key === 'Process') {
+        if (!editingRef.current && column.type === 'text' && !e.nativeEvent.isComposing) flushSync(() => begin(''))
+        return
+      }
+      if (e.key === 'F2') {
+        e.preventDefault()
+        if (editingRef.current) finish(true)
+        else if (column.type === 'checkbox') toggleCheckbox()
+        else begin()
+        return
+      }
       if (editingRef.current) {
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false) }
-        else if (e.key === 'Enter' || e.key === 'Tab' || e.key === 'Insert') { e.preventDefault(); finish(true); props.onNavigate(e.key, e.shiftKey) }
+        else if (e.key === 'Enter' || e.key === 'Tab' || e.key === 'Insert' || e.key === 'PageUp') {
+          e.preventDefault()
+          finish(true)
+          if (e.key !== 'Enter' || column.type !== 'status') props.onNavigate(e.key, e.shiftKey)
+        }
         return
       }
       if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && (e.key === '[' || e.key === ']')) { e.preventDefault(); props.onIndent(e.key === ']' ? 'in' : 'out'); return }
       if (e.ctrlKey || e.altKey || e.metaKey) return
-      if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); if (value !== '') props.onCommit(''); return }
-      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Insert'].includes(e.key)) { e.preventDefault(); props.onNavigate(e.key, e.shiftKey) }
+      if (column.type === 'checkbox' && e.key === ' ') {
+        e.preventDefault()
+        toggleCheckbox()
+        return
+      }
+      if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); if (value !== '' && column.type !== 'thread') props.onCommit(''); return }
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Insert', 'PageUp'].includes(e.key)) {
+        e.preventDefault()
+        props.onNavigate(e.key, e.shiftKey)
+      } else if (column.type === 'text' && ([...e.key].length === 1 || e.key === 'Dead')) {
+        if (e.key === 'Dead') flushSync(() => begin(''))
+        else { e.preventDefault(); begin(e.key) }
+      }
     }}>
     <div className="cell-content" style={props.main ? { paddingLeft: props.depth * 18 } : undefined}>
       {props.main && (props.hasChildren ? <button tabIndex={-1} className="outline-toggle" aria-label={props.expanded ? '子行を折りたたむ' : '子行を展開'} aria-expanded={props.expanded} disabled={!props.canToggle} onClick={props.onToggle}>{props.expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}</button> : <span className="outline-spacer" />)}
       {editing ? column.type === 'status'
-        ? <select ref={el => { editorRef.current = el }} aria-label={`${props.label}を編集`} value={draft} onChange={e => setDraft(e.target.value)}><option value="">未設定</option>{statuses.map(s => <option key={s}>{s}</option>)}</select>
+        ? <select size={Math.max(2, Math.min(options.length, 8))} ref={el => { editorRef.current = el }} aria-label={`${props.label}を編集`} value={draft} onChange={e => setDraft(e.target.value)}><option value="" hidden disabled />{value && !options.includes(value) && <option value={value} hidden>{value}</option>}{options.map(option => <option key={option}>{option}</option>)}</select>
         : <input ref={el => { editorRef.current = el }} aria-label={`${props.label}を編集`} type={column.type === 'date' ? 'date' : 'text'} value={draft} onChange={e => setDraft(e.target.value)} />
         : displayedValue}
     </div>

@@ -4,12 +4,19 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import GridCell from './GridCell'
 
 afterEach(cleanup)
-function setup(type: 'text' | 'date' | 'status' = 'text') {
+function setup(type: 'text' | 'date' | 'status' = 'text', options = ['未着手', '完了']) {
   const onCommit = vi.fn(), onNavigate = vi.fn(), onIndent = vi.fn()
-  render(<table><tbody><tr><GridCell column={{ id: 'title', name: 'タイトル', type }} value={type === 'status' ? '未着手' : '元の値'} label="1行目 タイトル" active entry main depth={0} hasChildren={false} expanded={false} canToggle onSelect={() => {}} onCommit={onCommit} onToggle={() => {}} onNavigate={onNavigate} onIndent={onIndent} /></tr></tbody></table>)
+  render(<table><tbody><tr><GridCell column={{ id: 'title', name: 'タイトル', type }} options={options} value={type === 'status' ? '未着手' : '元の値'} label="1行目 タイトル" active entry main depth={0} hasChildren={false} expanded={false} canToggle onSelect={() => {}} onCommit={onCommit} onToggle={() => {}} onNavigate={onNavigate} onIndent={onIndent} /></tr></tbody></table>)
   return { td: screen.getByRole('cell'), onCommit, onNavigate, onIndent }
 }
 describe('cell selection and editing', () => {
+  it('offers no choices when no list is configured and preserves a stored value', () => {
+    const { td, onCommit } = setup('status', [])
+    fireEvent.keyDown(td, { key: 'F2' })
+    expect(screen.queryByRole('listbox')).toBeNull()
+    expect(td.textContent).toContain('未着手')
+    expect(onCommit).not.toHaveBeenCalled()
+  })
   it.each(['Delete', 'Backspace'])('clears the selected cell with %s without entering edit mode', key => {
     const { td, onCommit, onNavigate } = setup()
     expect(fireEvent.keyDown(td, { key })).toBe(false)
@@ -38,6 +45,7 @@ describe('cell selection and editing', () => {
     expect(document.activeElement).toBe(td)
     expect(screen.queryByRole('textbox')).toBeNull()
     fireEvent.keyDown(td, { key: 'a' })
+    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('a')
     expect(onCommit).not.toHaveBeenCalled()
   })
   it('starts editing with F2 and commits with Enter before navigating down', () => {
@@ -90,9 +98,10 @@ describe('cell selection and editing', () => {
   it('opens the status editor only after F2 and supports cancellation', () => {
     const { td, onCommit } = setup('status')
     fireEvent.click(td)
-    expect(screen.queryByRole('combobox')).toBeNull()
+    fireEvent.keyDown(td, { key: 'a' })
+    expect(screen.queryByRole('listbox')).toBeNull()
     fireEvent.keyDown(td, { key: 'F2' })
-    const editor = screen.getByRole('combobox')
+    const editor = screen.getByRole('listbox')
     fireEvent.change(editor, { target: { value: '完了' } })
     fireEvent.keyDown(editor, { key: 'Escape' })
     expect(onCommit).not.toHaveBeenCalled()

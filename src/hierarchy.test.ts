@@ -3,7 +3,11 @@ import { changeIndent, deleteRows, visibleRows } from './hierarchy'
 import { createSheet, type Row } from './data'
 
 const row = (id: string, parentId: string | null = null, collapsed = false): Row => ({ id, parentId, collapsed, cells: { title: id, status: '未着手' } })
-const view = (rows: Row[], query = '', filter = '', sort: '' | 'asc' | 'desc' = '') => visibleRows({ ...createSheet('test'), rows }, query, filter, sort)
+const view = (rows: Row[], query = '', filter = '', sort: '' | 'asc' | 'desc' = '') => {
+  const sheet = createSheet('test')
+  sheet.columns.push({ id: 'status', name: 'ステータス', type: 'status' })
+  return visibleRows({ ...sheet, rows }, query, filter, sort)
+}
 
 describe('row hierarchy', () => {
   it('indents under the preceding sibling and expands the new parent', () => {

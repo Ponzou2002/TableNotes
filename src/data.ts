@@ -1,13 +1,27 @@
-﻿export type ColumnType = 'text' | 'status' | 'date'
-export type Column = { id: string; name: string; type: ColumnType; width?: number }
+export type ColumnType = 'text' | 'status' | 'checkbox' | 'thread' | 'date'
+export type Column = { id: string; name: string; type: ColumnType; width?: number; listId?: string }
+export const columnTypes = [
+  { value: 'text', label: 'テキスト' },
+  { value: 'status', label: 'ドロップダウンリスト' },
+  { value: 'checkbox', label: 'チェックボックス' },
+  { value: 'thread', label: 'スレッド' },
+] as const
 export type Row = { id: string; cells: Record<string, string>; parentId: string | null; collapsed: boolean }
-export type Sheet = { id: string; name: string; description: string; icon: string; mainColumnId: string; columns: Column[]; rows: Row[] }
-export type Workspace = { version: 1; sheets: Sheet[] }
-export const statuses = ['未着手', '進行中', 'レビュー', '完了']
+export type Sheet = { id: string; name: string; description: string; icon: string; folderId?: string; mainColumnId: string; columns: Column[]; rows: Row[] }
+export type WorkspaceFolder = { id: string; name: string; parentId?: string }
+export type DropdownList = { id: string; name: string; options: string[] }
+export type WorkspaceContents = { sheets: Sheet[]; folders?: WorkspaceFolder[]; lists?: DropdownList[] }
+export type NamedWorkspace = WorkspaceContents & { id: string; name: string }
+export type Workspace = WorkspaceContents & {
+  version: 1
+  defaultWorkspaceName?: string
+  defaultWorkspaceDeleted?: true
+  workspaces?: NamedWorkspace[]
+}
 export const uid = () => crypto.randomUUID?.() ??
   Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
 export function createSheet(name: string, icon = 'table'): Sheet {
-  return { id: uid(), name, icon, mainColumnId: 'title', description: '考えたこと、気になったこと。自由に書き留めましょう。', columns: [{ id: 'title', name: 'タイトル', type: 'text' }, { id: 'status', name: 'ステータス', type: 'status' }, { id: 'note', name: 'メモ', type: 'text' }], rows: [] }
+  return { id: uid(), name, icon, mainColumnId: 'title', description: '考えたこと、気になったこと。自由に書き留めましょう。', columns: [{ id: 'title', name: 'タイトル', type: 'text' }], rows: [] }
 }
 export function seed(): Workspace {
   const columns: Column[] = [{ id: 'title', name: 'タイトル', type: 'text' }, { id: 'status', name: 'ステータス', type: 'status' }, { id: 'category', name: 'カテゴリ', type: 'text' }, { id: 'date', name: '日付', type: 'date' }, { id: 'note', name: 'メモ', type: 'text' }]
