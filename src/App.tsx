@@ -2,14 +2,17 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpDown, BookOpen, Check, CheckCheck, ChevronDown, ChevronRight, Download, Folder, IndentIncrease, IndentDecrease, LayoutGrid, ListFilter, MoreHorizontal, PanelLeftClose, Plus, Search, Sparkles, Table2, Trash2, X } from 'lucide-react'
 import { createSheet, seed, statuses, uid, type Column, type Sheet, type Workspace } from './data'
 import { localRepository, toCSV } from './repository'
+import { WorkspaceConflict } from './serverRepository'
 import GridCell from './GridCell'
 import { changeIndent, deleteRows, previousSibling, visibleRows } from './hierarchy'
 
 function SheetIcon({ name, size = 17 }: { name: string; size?: number }) { const Icon = name === 'sparkles' ? Sparkles : name === 'folder' ? Folder : name === 'book' ? BookOpen : Table2; return <Icon size={size} /> }
 const MIN_COLUMN_WIDTH = 80
 const columnWidth = (column: Column, mainColumnId: string) => column.width ?? (column.id === mainColumnId ? 250 : column.type === 'date' ? 135 : 150)
-export default function App() {
-  const [initial] = useState(() => { try { return { workspace: localRepository.load(), error: '' } } catch { return { workspace: seed(), error: '保存データを読み込めませんでした。元のデータを保護するため自動保存を停止しています。' } } })
+const serverSaveError = 'サーバーに保存できませんでした。'
+type ServerWorkspace = { workspace: Workspace; save(workspace: Workspace): Promise<void> }
+export default function App({ server }: { server?: ServerWorkspace }) {
+  const [initial] = useState(() => { try { return { workspace: server?.workspace ?? localRepository.load(), error: '' } } catch { return { workspace: seed(), error: '保存データを読み込めませんでした。元のデータを保護するため自動保存を停止しています。' } } })
   const [workspace, setWorkspace] = useState<Workspace>(initial.workspace)
   const [active, setActive] = useState(workspace.sheets[0].id)
   const [query, setQuery] = useState('')
@@ -21,14 +24,47 @@ export default function App() {
   const [columnType, setColumnType] = useState<Column['type']>('text')
   const [sidebar, setSidebar] = useState(false)
   const [error, setError] = useState(initial.error)
-  const [saved, setSaved] = useState(false)
+  const [saved, setSaved] = useState(Boolean(server))
+  const [saveAttempt, setSaveAttempt] = useState(0)
+  const saveQueue = useRef(Promise.resolve())
   const [activeCell, setActiveCell] = useState<string | null>(null)
   const [newCell, setNewCell] = useState<string | null>(null)
   const stopResizing = useRef<(() => void) | null>(null)
   useEffect(() => () => stopResizing.current?.(), [])
   const sheet = workspace.sheets.find(s => s.id === active) ?? workspace.sheets[0]
   const statusColumn = sheet.columns.find(c => c.type === 'status')
-  useEffect(() => { if (initial.error) return; try { localRepository.save(workspace); setSaved(true); setError('') } catch { setError('ブラウザに保存できませんでした。CSVでデータを退避してください。'); setSaved(false) } }, [workspace, initial.error])
+  useEffect(() => {
+    if (initial.error) return
+    if (!server) {
+      try {
+        localRepository.save(workspace)
+        setSaved(true)
+        setError('')
+      } catch {
+        setError('ブラウザに保存できませんでした。CSVでデータを退避してください。')
+        setSaved(false)
+      }
+      return
+    }
+    let current = true
+    saveQueue.current = saveQueue.current.then(async () => {
+      if (!current) return
+      try {
+        await server.save(workspace)
+        if (current) {
+          setSaved(true)
+          setError('')
+        }
+      } catch (error) {
+        if (!current) return
+        setSaved(false)
+        setError(error instanceof WorkspaceConflict
+          ? '別の端末またはタブで更新されました。必要な編集内容を控えてから、ページを再読み込みしてください。'
+          : serverSaveError)
+      }
+    })
+    return () => { current = false }
+  }, [workspace, initial.error, server, saveAttempt])
   const update = (fn: (s: Sheet) => Sheet) => { setSaved(false); setWorkspace(w => ({ ...w, sheets: w.sheets.map(s => s.id === sheet.id ? fn(s) : s) })) }
   const resizeColumn = (event: React.MouseEvent, column: Column) => {
     if (event.button !== 0) return
@@ -103,12 +139,12 @@ export default function App() {
       <div className="nav-label">ワークスペース<button aria-label="シートを追加" onClick={() => { setName(''); setPanel('sheet') }}><Plus size={15} /></button></div>
       <nav>{workspace.sheets.map(s => <button key={s.id} className={`nav-item ${s.id === sheet.id ? 'active' : ''}`} onClick={() => switchSheet(s.id)}><SheetIcon name={s.icon} /><span>{s.name}</span><span className="nav-count">{s.rows.length}</span></button>)}</nav>
       <button className="new-sheet" onClick={() => { setName(''); setPanel('sheet') }}><Plus size={16} />新しいシート</button>
-      <div className="sidebar-bottom"><div className="profile"><span className="avatar">M</span><span>マイワークスペース<small>ローカルに保存</small></span><span className="online-dot" /></div></div>
+      <div className="sidebar-bottom"><div className="profile"><span className="avatar">M</span><span>マイワークスペース<small>{server ? 'サーバーに保存' : 'ローカルに保存'}</small></span><span className="online-dot" /></div></div>
     </aside>
     <main>
       <header className="topbar"><div>{!sidebar && <button aria-label="サイドバーを開く" onClick={() => setSidebar(true)}><LayoutGrid size={17} /></button>}<span className="breadcrumb">ワークスペース</span><ChevronRight size={13} /><SheetIcon name={sheet.icon} size={14} /><span>{sheet.name}</span></div><span className="save-state"><span className={error ? 'error-dot' : 'online-dot'} />{error ? '保存を確認してください' : saved ? 'すべて保存済み' : '保存中…'}</span></header>
       <div className="page">
-        {error && <div className="error-banner" role="alert">{error}</div>}
+        {error && <div className="error-banner" role="alert">{error} {error === serverSaveError && <button className="tool" onClick={() => setSaveAttempt(attempt => attempt + 1)}>保存を再試行</button>}</div>}
         <div className="page-heading"><Table2 size={17} /><input aria-label="シート名" className="sheet-title" value={sheet.name} maxLength={80} onChange={e => update(s => ({ ...s, name: e.target.value }))} /><input className="description" aria-label="シートの説明" placeholder="シートの説明" value={sheet.description} onChange={e => update(s => ({ ...s, description: e.target.value }))} /><button className="icon-button" aria-label="シートのメニュー" onClick={() => setPanel(panel === 'menu' ? null : 'menu')}><MoreHorizontal size={19} /></button></div>
         <div className="toolbar"><div className="toolbar-left"><button className="tool" aria-label="インデントを増やす" title="前の同階層の行の子にする（Ctrl＋]）" disabled={!hierarchyEditable || !targetId || !previousSibling(sheet.rows, targetId)} onClick={() => indent('in')}><IndentIncrease size={15} />インデント</button><button className="tool" aria-label="インデントを減らす" title="1階層上に戻す（Ctrl＋[）" disabled={!hierarchyEditable || !target?.parentId} onClick={() => indent('out')}><IndentDecrease size={15} />戻す</button><button className={filter ? 'tool active-tool' : 'tool'} onClick={() => setPanel(panel === 'filter' ? null : 'filter')}><ListFilter size={15} />フィルター{filter && <span className="filter-dot" />}</button><button className={`tool ${sort ? 'active-tool' : ''}`} onClick={() => setSort(sort === '' ? 'asc' : sort === 'asc' ? 'desc' : '')}>{sort === 'asc' ? <ArrowUp size={15} /> : sort === 'desc' ? <ArrowDown size={15} /> : <ArrowUpDown size={15} />}並べ替え</button>{selected.size > 0 && <button className="tool danger" onClick={() => { update(s => ({ ...s, rows: deleteRows(s.rows, selected) })); setSelected(new Set()) }}><Trash2 size={14} />{selected.size}行を削除</button>}</div><div className="toolbar-right"><label className="search"><Search size={15} /><input id="table-search" placeholder="シート内を検索" value={query} onChange={e => setQuery(e.target.value)} />{query && <button aria-label="検索をクリア" onClick={() => setQuery('')}><X size={13} /></button>}</label><button className="primary" onClick={addRow}><Plus size={16} />行を追加</button></div></div>
         {panel === 'filter' && <div className="filter-panel"><span>ステータス</span><select aria-label="ステータスで絞り込む" value={filter} disabled={!statusColumn} onChange={e => setFilter(e.target.value)}><option value="">すべて</option>{statuses.map(s => <option key={s}>{s}</option>)}</select>{!statusColumn && <small>ステータス列を追加すると利用できます。</small>}<button className="tool" onClick={() => { setFilter(''); setPanel(null) }}>クリア</button></div>}

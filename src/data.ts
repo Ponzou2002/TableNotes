@@ -4,7 +4,8 @@ export type Row = { id: string; cells: Record<string, string>; parentId: string 
 export type Sheet = { id: string; name: string; description: string; icon: string; mainColumnId: string; columns: Column[]; rows: Row[] }
 export type Workspace = { version: 1; sheets: Sheet[] }
 export const statuses = ['未着手', '進行中', 'レビュー', '完了']
-export const uid = () => crypto.randomUUID()
+export const uid = () => crypto.randomUUID?.() ??
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
 export function createSheet(name: string, icon = 'table'): Sheet {
   return { id: uid(), name, icon, mainColumnId: 'title', description: '考えたこと、気になったこと。自由に書き留めましょう。', columns: [{ id: 'title', name: 'タイトル', type: 'text' }, { id: 'status', name: 'ステータス', type: 'status' }, { id: 'note', name: 'メモ', type: 'text' }], rows: [] }
 }
