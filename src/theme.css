@@ -1,0 +1,33 @@
+﻿/* SHOEN base palette */
+:root {
+  --background: #0B121C;
+  --surface: #152230;
+  --border: #293C4C;
+  --text-primary: #E6EDF3;
+  --text-secondary: #8B9BAA;
+  --accent: #00E5FF;
+
+  /* Interaction and separators */
+  --accent-subtle: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  --hover: color-mix(in srgb, var(--text-primary) 7%, var(--surface));
+  --grid-line: color-mix(in srgb, var(--border) 65%, var(--background));
+  --border-strong: color-mix(in srgb, var(--text-secondary) 47%, var(--border));
+  --scrim: color-mix(in srgb, var(--background) 78%, transparent);
+
+  /* Semantic feedback */
+  --success: #A6C9AF;
+  --warning: #E9B394;
+  --warning-surface: #392920;
+  --warning-border: #65503C;
+  --danger: #F0A89E;
+  --danger-border: #704C50;
+
+  /* Data status colors */
+  --status-neutral: var(--border);
+  --status-amber-surface: #3C3826;
+  --status-amber-text: #D4C28D;
+  --status-violet-surface: #393044;
+  --status-violet-text: #C2A7D9;
+  --status-green-surface: #293D30;
+  --status-green-text: var(--success);
+}

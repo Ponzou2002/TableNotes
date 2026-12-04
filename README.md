@@ -131,3 +131,21 @@ location / {
 ```
 
 After building and deploying dist, run sudo nginx -t before reloading Nginx. Open a sheet and a list URL directly, reload each page, and check that GET /api/workspace still returns JSON. A missing /assets/ file should return HTTP 404.
+
+
+## SHOEN dark and cyan theme
+
+The shared palette is defined in src/theme.css. Reuse these six base tokens in SHOEN apps and derive interaction colors from them.
+
+| Token | Value | Use |
+| --- | --- | --- |
+| --background | #0B121C | Page canvas, sheet cells, and input backgrounds |
+| --surface | #152230 | Sidebar, cards, toolbars, table headers, menus, and panels |
+| --border | #293C4C | Panel boundaries, card outlines, and dividers |
+| --text-primary | #E6EDF3 | Data, headings, and main labels |
+| --text-secondary | #8B9BAA | Supporting labels, inactive icons, and placeholders |
+| --accent | #00E5FF | Focus outlines, active tabs, selected cells, and action labels |
+
+Use --accent-subtle for selected backgrounds, --hover for pointer feedback, --grid-line for unobtrusive table separators, and --border-strong for scrollbars and stronger control outlines. Use --scrim behind dialogs. An active cell has a solid outline and switches to a dashed outline while editing.
+
+Keep success, warning, danger, and status-chip colors tied to their semantic tokens in src/theme.css. Use flat surfaces and thin boundaries. Keep the browser theme-color metadata in index.html aligned with --background.
