@@ -89,3 +89,45 @@ server.mjs         SQLite保存API
 メイン列は`Sheet.mainColumnId`、親子関係は`Row.parentId`（最上位は`null`）、開閉は`Row.collapsed`で保持します。行配列は親→子の順です。既存の保存データには読み込み時にメイン列と階層の初期値を補います。
 
 フォントはGoogle Fontsから読み込みます。接続できない場合も端末のsans-serifで利用できます。
+
+
+## URL routing
+
+| URL | View |
+| --- | --- |
+| / | Workspace list |
+| /workspaces/{workspaceId} | Workspace overview |
+| /workspaces/{workspaceId}/sheets/{sheetId} | Sheet |
+| /workspaces/{workspaceId}/lists/{listId} | Dropdown list |
+
+The original workspace uses /workspaces/default. Its stored ID is still the empty string. Other URLs use persistent IDs. The router percent-encodes ID segments and uses a tilde escape for reserved IDs. A sheet keeps the same URL when renamed or moved between folders. Item IDs are resolved inside the specified workspace. A missing or invalid target shows a recovery link.
+
+The sheet path leaves room for nested routes such as /workspaces/{workspaceId}/sheets/{sheetId}/rows/{rowId}.
+
+### Nginx SPA fallback
+
+In the existing Ubuntu virtual host, keep the current server name, TLS settings, and API proxy settings. Point the root at the built dist directory and merge the following locations with the existing configuration.
+
+```nginx
+root /path/to/TableNotes/dist;
+index index.html;
+
+location = /api/workspace {
+    client_max_body_size 10m;
+    proxy_pass http://127.0.0.1:3001;
+}
+
+location ^~ /api/ {
+    return 404;
+}
+
+location ^~ /assets/ {
+    try_files $uri =404;
+}
+
+location / {
+    try_files $uri $uri/ /index.html;
+}
+```
+
+After building and deploying dist, run sudo nginx -t before reloading Nginx. Open a sheet and a list URL directly, reload each page, and check that GET /api/workspace still returns JSON. A missing /assets/ file should return HTTP 404.

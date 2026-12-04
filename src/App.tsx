@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpDown, Check, CheckCheck, ChevronDown, ChevronRight, Download, Folder, IndentIncrease, IndentDecrease, LayoutGrid, LayoutTemplate, List, ListFilter, MessageCircle, MoreHorizontal, PanelLeftClose, Plus, Search, Table2, Trash2, X } from 'lucide-react'
 import { cellValue, columnTypes, createSheet, seed, uid, type Column, type Row, type Sheet, type Workspace, type WorkspaceContents } from './data'
 import { localRepository, toCSV } from './repository'
@@ -6,6 +6,7 @@ import { WorkspaceConflict } from './serverRepository'
 import GridCell from './GridCell'
 import DropdownListEditor from './DropdownListEditor'
 import ThreadPanel from './ThreadPanel'
+import { parsePath, workspacePath, type ItemRoute } from './routing'
 import { changeIndent, deleteRows, previousSibling, visibleRows } from './hierarchy'
 
 const emptySheet: Sheet = { id: '', name: '', description: '', icon: 'table', mainColumnId: '', columns: [], rows: [] }
@@ -18,10 +19,14 @@ type ServerWorkspace = { workspace: Workspace; save(workspace: Workspace): Promi
 export default function App({ server }: { server?: ServerWorkspace }) {
   const [initial] = useState(() => { try { return { workspace: server?.workspace ?? localRepository.load(), error: '' } } catch { return { workspace: seed(), error: 'Could not load saved data. Autosave is paused to protect your data.' } } })
   const [savedWorkspace, setDocument] = useState<Workspace>(initial.workspace)
-  const [workspaceId, setWorkspaceId] = useState<string | null>(null)
+  const [path, setPath] = useState(() => window.location.pathname)
+  const route = parsePath(path)
+  const workspaceId = route.kind === 'workspace' ? route.workspaceId : null
+  const item = route.kind === 'workspace' ? route.item : undefined
   const [homeView, setHomeView] = useState<'icons' | 'list'>('icons')
   const namedWorkspace = savedWorkspace.workspaces?.find(item => item.id === workspaceId)
-  const workspace = namedWorkspace ?? savedWorkspace
+  const workspaceExists = workspaceId === '' ? !savedWorkspace.defaultWorkspaceDeleted : Boolean(namedWorkspace)
+  const workspace: WorkspaceContents = namedWorkspace ?? (workspaceExists ? savedWorkspace : { sheets: [] })
   const primaryName = savedWorkspace.defaultWorkspaceName ?? defaultWorkspaceName
   const workspaceName = namedWorkspace?.name ?? primaryName
   const setWorkspace = (update: (current: WorkspaceContents) => WorkspaceContents) => {
@@ -29,7 +34,6 @@ export default function App({ server }: { server?: ServerWorkspace }) {
       ? { ...current, workspaces: current.workspaces?.map(item => item.id === workspaceId ? { ...item, ...update(item) } : item) }
       : { ...current, ...update(current) })
   }
-  const [active, setActive] = useState('')
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('')
   const [sort, setSort] = useState<'' | 'asc' | 'desc'>('')
@@ -45,7 +49,7 @@ export default function App({ server }: { server?: ServerWorkspace }) {
   const [columnType, setColumnType] = useState<Column['type']>('text')
   const [columnListId, setColumnListId] = useState('')
   const [listConfirmed, setListConfirmed] = useState(false)
-  const [listEditor, setListEditor] = useState<{ id: string; fromColumn: boolean } | null>(null)
+  const [listOrigin, setListOrigin] = useState<{ path: string; fromColumn: boolean } | null>(null)
   const [threadRowId, setThreadRowId] = useState<string | null>(null)
   const threadTrigger = useRef<HTMLElement | null>(null)
   const threadComposer = useRef<HTMLTextAreaElement>(null)
@@ -59,7 +63,7 @@ export default function App({ server }: { server?: ServerWorkspace }) {
   const [editingColumn, setEditingColumn] = useState<string | null>(null)
   const [headerColumn, setHeaderColumn] = useState<string | null>(null)
   const headers = useRef(new Map<string, HTMLTableCellElement>())
-  const [sidebar, setSidebar] = useState(false)
+  const [sidebar, setSidebar] = useState(true)
   const [error, setError] = useState(initial.error)
   const [saved, setSaved] = useState(Boolean(server))
   const [saveAttempt, setSaveAttempt] = useState(0)
@@ -68,14 +72,22 @@ export default function App({ server }: { server?: ServerWorkspace }) {
   const [newCell, setNewCell] = useState<string | null>(null)
   const stopResizing = useRef<(() => void) | null>(null)
   useEffect(() => () => stopResizing.current?.(), [])
-  const sheet = workspace.sheets.find(s => s.id === active) ?? workspace.sheets[0] ?? emptySheet
+  const matchingSheets = item?.kind === 'sheet' ? workspace.sheets.filter(s => s.id === item.id) : []
+  const selectedSheet = matchingSheets.length === 1 ? matchingSheets[0] : undefined
+  const sheet = selectedSheet ?? emptySheet
   const sheetIsEmpty = sheet.rows.length === 0
-  const firstRow = useMemo<Row>(() => ({ id: uid(), parentId: null, collapsed: false, cells: {} }), [sheet.id, sheetIsEmpty])
-  const showFirstRow = sheetIsEmpty && !query && !filter
+  const firstRow = useMemo<Row>(() => ({ id: uid(), parentId: null, collapsed: false, cells: {} }), [workspaceId, sheet.id, sheetIsEmpty])
+  const showFirstRow = Boolean(selectedSheet) && sheetIsEmpty && !query && !filter
   const threadRow = sheet.rows.find(row => row.id === threadRowId) ?? (showFirstRow && firstRow.id === threadRowId ? firstRow : undefined)
   const folders = workspace.folders ?? []
   const lists = workspace.lists ?? []
-  const openedList = lists.find(list => list.id === listEditor?.id)
+  const openedList = item?.kind === 'list' ? lists.find(list => list.id === item.id) : undefined
+  const routeError = route.kind === 'invalid' ? 'Page not found.'
+    : route.kind !== 'workspace' ? ''
+    : !workspaceExists ? 'Workspace not found.'
+    : item?.kind === 'sheet' && !selectedSheet ? 'Sheet not found.'
+    : item?.kind === 'list' && !openedList ? 'Dropdown list not found.'
+    : ''
   const optionsFor = (column: Column) => lists.find(list => list.id === column.listId)?.options ?? []
   const editableTypes: ReadonlyArray<{ value: Column['type']; label: string }> =
     sheet.columns.some(c => c.id === editingColumn && c.type === 'date')
@@ -83,8 +95,8 @@ export default function App({ server }: { server?: ServerWorkspace }) {
       : columnTypes
   const statusColumn = sheet.columns.find(c => c.type === 'status')
   useEffect(() => {
-    if (headerColumn && panel === null && !listEditor) headers.current.get(headerColumn)?.focus()
-  }, [headerColumn, panel, listEditor])
+    if (headerColumn && panel === null && !openedList) headers.current.get(headerColumn)?.focus()
+  }, [headerColumn, panel, openedList])
   useEffect(() => {
     if (panel !== 'column' || !restoreListFocus.current) return
     restoreListFocus.current = false
@@ -217,7 +229,48 @@ export default function App({ server }: { server?: ServerWorkspace }) {
     else row++
     if (rows[row] && sheet.columns[col]) setActiveCell(`${rows[row].id}:${sheet.columns[col].id}`)
   }
-  const switchSheet = (id: string) => { setActive(id); setQuery(''); setFilter(''); setSort(''); setSelected(new Set()); setPanel(null); setTreeMenu(null); setListEditor(null); setThreadRowId(null); threadTrigger.current = null; setHeaderColumn(null); setActiveCell(null); setNewCell(null) }
+  const resetItemUI = useCallback(() => {
+    stopResizing.current?.()
+    setQuery('')
+    setFilter('')
+    setSort('')
+    setSelected(new Set())
+    setPanel(null)
+    setTreeMenu(null)
+    setDropTarget(null)
+    setListOrigin(null)
+    setOriginalColumnType(null)
+    restoreListFocus.current = false
+    setThreadRowId(null)
+    threadTrigger.current = null
+    setHeaderColumn(null)
+    setActiveCell(null)
+    setNewCell(null)
+  }, [])
+  useEffect(() => {
+    const onPopState = () => {
+      resetItemUI()
+      setWorkspaceMenu(null)
+      setClosedFolders(new Set())
+      setSidebar(true)
+      setPath(window.location.pathname)
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [resetItemUI])
+  const navigate = (next: string, replace = false) => {
+    if (next === window.location.pathname) return
+    if (replace) window.history.replaceState(null, '', next)
+    else window.history.pushState(null, '', next)
+    resetItemUI()
+    setPath(next)
+  }
+  const navigateInWorkspace = (target?: ItemRoute, replace = false) => {
+    if (workspaceId !== null) navigate(workspacePath(workspaceId, target), replace)
+  }
+  const switchSheet = (id: string) => navigateInWorkspace({ kind: 'sheet', id })
+  const afterSheetDeletion = (next?: Sheet) =>
+    navigateInWorkspace(next && { kind: 'sheet', id: next.id }, true)
   const openColumn = (column?: Column) => {
     setEditingColumn(column?.id ?? null)
     setName(column?.name ?? '')
@@ -252,15 +305,25 @@ export default function App({ server }: { server?: ServerWorkspace }) {
     setPanel(null)
   }
   const openList = (id: string, fromColumn = false) => {
-    setListEditor({ id, fromColumn })
+    const origin = listOrigin ?? { path, fromColumn }
+    navigateInWorkspace({ kind: 'list', id })
+    setListOrigin(origin)
     setPanel(null)
     setTreeMenu(null)
   }
-  const closeList = () => {
-    setListEditor(null)
-    if (listEditor?.fromColumn) {
-      restoreListFocus.current = true
-      setPanel('column')
+  const origin = listOrigin && parsePath(listOrigin.path)
+  const originItem = origin && origin.kind === 'workspace' ? origin.item : undefined
+  const listReturnsToSheet = originItem?.kind === 'sheet' && workspace.sheets.some(s => s.id === originItem.id)
+  const closeList = (replace = false) => {
+    if (listOrigin && listReturnsToSheet) {
+      navigate(listOrigin.path, replace)
+      if (listOrigin.fromColumn) {
+        restoreListFocus.current = true
+        setPanel('column')
+      }
+    } else {
+      navigateInWorkspace(undefined, replace)
+      setSidebar(true)
     }
   }
   const createList = (fromColumn = false) => {
@@ -303,12 +366,10 @@ export default function App({ server }: { server?: ServerWorkspace }) {
     }
   }
   const openWorkspace = (id: string | null) => {
-    setWorkspaceId(id)
+    navigate(id === null ? '/' : workspacePath(id))
     setWorkspaceMenu(null)
     setSidebar(true)
     setClosedFolders(new Set())
-    setTreeMenu(null)
-    switchSheet('')
   }
   const openCreate = (kind: 'workspace' | 'sheet' | 'folder', folderId = '') => {
     setName('')
@@ -358,7 +419,7 @@ export default function App({ server }: { server?: ServerWorkspace }) {
       folders: w.folders?.filter(folder => !removed.has(folder.id)),
       sheets: remaining,
     }))
-    if (isInside(sheet)) switchSheet(remaining[0]?.id ?? '')
+    if (selectedSheet && isInside(selectedSheet)) afterSheetDeletion(remaining[0])
   }
   const deleteSheet = (target: Sheet) => {
     if (!window.confirm(`Delete sheet “${target.name}”? Its rows and columns will also be deleted.`)) return
@@ -367,7 +428,7 @@ export default function App({ server }: { server?: ServerWorkspace }) {
     setSaved(false)
     setTreeMenu(null)
     setWorkspace(w => ({ ...w, sheets: remaining }))
-    if (sheet.id === target.id) switchSheet((remaining[index] ?? remaining.at(-1))?.id ?? '')
+    if (selectedSheet === target) afterSheetDeletion(remaining[index] ?? remaining.at(-1))
   }
   const deleteList = (id: string, title: string) => {
     const used = workspace.sheets.some(s => s.columns.some(column => column.listId === id))
@@ -387,7 +448,7 @@ export default function App({ server }: { server?: ServerWorkspace }) {
       setListConfirmed(false)
     }
     if (statusColumn?.listId === id) setFilter('')
-    if (listEditor?.id === id) closeList()
+    if (openedList?.id === id) closeList(true)
   }
   const treeMenuButton = (key: string, label: string) =>
     <button type="button" className="tool" title={label} aria-label={label} aria-expanded={treeMenu === key} onClick={() => setTreeMenu(treeMenu === key ? null : key)}><MoreHorizontal size={16} /></button>
@@ -471,7 +532,7 @@ export default function App({ server }: { server?: ServerWorkspace }) {
     {workspace.sheets.filter(s => s.folderId === parentId).map(s => (
       <div key={s.id}>
         <div className="folder-row">
-          <button draggable className={`nav-item ${s.id === sheet.id ? 'active' : ''}`} aria-current={s.id === sheet.id ? 'page' : undefined} onClick={() => switchSheet(s.id)} onDragStart={event => {
+          <button draggable className={`nav-item ${s.id === selectedSheet?.id ? 'active' : ''}`} aria-current={s.id === selectedSheet?.id ? 'page' : undefined} onClick={() => switchSheet(s.id)} onDragStart={event => {
             event.dataTransfer.setData(sheetDragType, s.id)
             event.dataTransfer.effectAllowed = 'move'
           }} onDragEnd={() => setDropTarget(null)}><Table2 size={16} /><span>{s.name}</span></button>
@@ -512,6 +573,13 @@ export default function App({ server }: { server?: ServerWorkspace }) {
   const primaryItem = savedWorkspace.defaultWorkspaceDeleted ? [] : [{ id: '', name: primaryName, sheets: savedWorkspace.sheets }]
   const workspaceItems = [...primaryItem, ...(savedWorkspace.workspaces ?? [])]
   const saveError = error && <div className="error-banner" role="alert">{error} {error === serverSaveError && <button className="tool" onClick={() => setSaveAttempt(attempt => attempt + 1)}>Retry saving</button>}</div>
+  if (routeError) return <main className="page">
+    {saveError}
+    <h1 role="alert">{routeError}</h1>
+    {workspaceExists && <button className="tool" onClick={() => openWorkspace(workspaceId)}>Back to workspace</button>}
+    <button className="tool" onClick={() => openWorkspace(null)}>All workspaces</button>
+  </main>
+
   return <>
     {workspaceId === null ? <main className="workspace-home">
       <header className="home-header">
@@ -556,11 +624,11 @@ export default function App({ server }: { server?: ServerWorkspace }) {
       <nav aria-label="Workspace items">{renderTree()}</nav>
       <section className="sidebar-lists" aria-labelledby="list-heading">
         <div className="nav-label"><span id="list-heading">Dropdown lists</span>
-          <button className="tool" aria-label="Create dropdown list" title="Create dropdown list" onClick={() => createList(listEditor?.fromColumn)}><Plus size={15} /></button>
+          <button className="tool" aria-label="Create dropdown list" title="Create dropdown list" onClick={() => createList(Boolean(listOrigin?.fromColumn))}><Plus size={15} /></button>
         </div>
         <nav aria-label="Dropdown lists">{lists.map(list => <div key={list.id}>
           <div className="folder-row">
-            <button className={`nav-item ${openedList?.id === list.id ? 'active' : ''}`} onClick={() => openList(list.id, listEditor?.fromColumn)}><List size={15} /><span>{list.name}</span></button>
+            <button className={`nav-item ${openedList?.id === list.id ? 'active' : ''}`} aria-current={openedList?.id === list.id ? 'page' : undefined} onClick={() => openList(list.id, Boolean(listOrigin?.fromColumn))}><List size={15} /><span>{list.name}</span></button>
             {treeMenuButton(`list:${list.id}`, `List options for ${list.name}`)}
           </div>
           {treeActions(`list:${list.id}`, <button className="tool danger" onClick={() => deleteList(list.id, list.name)}><Trash2 size={14} />Delete dropdown list</button>)}
@@ -568,18 +636,18 @@ export default function App({ server }: { server?: ServerWorkspace }) {
       </section>
     </aside>
     <main>
-      <header className="topbar"><div>{!sidebar && <button aria-label="Open sidebar" onClick={() => setSidebar(true)}><LayoutGrid size={17} />{workspaceName}</button>}{sheet.id && <><Table2 size={14} /><span>{sheet.name}</span></>}</div><span className="save-state"><span className={error ? 'error-dot' : 'online-dot'} />{error ? 'Check save status' : saved ? 'All changes saved' : 'Saving…'}</span></header>
+      <header className="topbar"><div>{!sidebar && <button aria-label="Open sidebar" onClick={() => setSidebar(true)}><LayoutGrid size={17} />{workspaceName}</button>}{selectedSheet && <><Table2 size={14} /><span>{sheet.name}</span></>}</div><span className="save-state"><span className={error ? 'error-dot' : 'online-dot'} />{error ? 'Check save status' : saved ? 'All changes saved' : 'Saving…'}</span></header>
       <div className="sheet-layout">
-      <div className="page">
+      <div className="page" key={path}>
         {saveError}
-        {openedList && listEditor ? <DropdownListEditor key={openedList.id} list={openedList} returnToColumn={listEditor.fromColumn}
-          onClose={closeList}
+        {openedList ? <DropdownListEditor key={openedList.id} list={openedList} returnToColumn={listReturnsToSheet && Boolean(listOrigin?.fromColumn)} returnToSheet={listReturnsToSheet}
+          onClose={() => closeList()}
           onChange={change => {
             setSaved(false)
             if (change.options && statusColumn?.listId === openedList.id && !change.options.includes(filter)) setFilter('')
             setWorkspace(w => ({ ...w, lists: w.lists?.map(list => list.id === openedList.id ? { ...list, ...change } : list) }))
           }}
-        /> : sheet.id ? <>
+        /> : selectedSheet ? <>
         <div className="page-heading"><Table2 size={17} /><input aria-label="Sheet name" className="sheet-title" value={sheet.name} maxLength={80} onChange={e => update(s => ({ ...s, name: e.target.value }))} /><input className="description" aria-label="Sheet description" placeholder="Sheet description" value={sheet.description} onChange={e => update(s => ({ ...s, description: e.target.value }))} /><button className="icon-button" aria-label="Sheet options" onClick={() => setPanel(panel === 'menu' ? null : 'menu')}><MoreHorizontal size={19} /></button></div>
         <div className="toolbar"><div className="toolbar-left"><button className="tool" aria-label="Indent row" title="Indent under the previous sibling (Ctrl+])" disabled={!hierarchyEditable || !targetId || !previousSibling(sheet.rows, targetId)} onClick={() => indent('in')}><IndentIncrease size={15} />Indent</button><button className="tool" aria-label="Outdent row" title="Outdent one level (Ctrl+[)" disabled={!hierarchyEditable || !target?.parentId} onClick={() => indent('out')}><IndentDecrease size={15} />Outdent</button><button className={filter ? 'tool active-tool' : 'tool'} onClick={() => setPanel(panel === 'filter' ? null : 'filter')}><ListFilter size={15} />Filter{filter && <span className="filter-dot" />}</button><button className={`tool ${sort ? 'active-tool' : ''}`} onClick={() => setSort(sort === '' ? 'asc' : sort === 'asc' ? 'desc' : '')}>{sort === 'asc' ? <ArrowUp size={15} /> : sort === 'desc' ? <ArrowDown size={15} /> : <ArrowUpDown size={15} />}Sort</button>{selected.size > 0 && <button className="tool danger" onClick={() => { update(s => ({ ...s, rows: deleteRows(s.rows, selected) })); setSelected(new Set()) }}><Trash2 size={14} />Delete {selected.size} {selected.size === 1 ? 'row' : 'rows'}</button>}</div><div className="toolbar-right"><label className="search"><Search size={15} /><input id="table-search" placeholder="Search this sheet" value={query} onChange={e => setQuery(e.target.value)} />{query && <button aria-label="Clear search" onClick={() => setQuery('')}><X size={13} /></button>}</label><button className="primary" onClick={addRow}><Plus size={16} />Add row</button></div></div>
         {panel === 'filter' && <div className="filter-panel"><span>{statusColumn?.name ?? 'Status'}</span><select aria-label="Filter by dropdown value" value={filter} disabled={!statusColumn} onChange={e => setFilter(e.target.value)}><option value="">All</option>{statusColumn && optionsFor(statusColumn).map(option => <option key={option}>{option}</option>)}</select>{!statusColumn && <small>Add a dropdown column to use filters.</small>}<button className="tool" onClick={() => { setFilter(''); setPanel(null) }}>Clear</button></div>}
@@ -667,8 +735,8 @@ export default function App({ server }: { server?: ServerWorkspace }) {
           <button className="add-row" onClick={addRow}><Plus size={15} />Add new row</button>
         </div>
         <div className="table-footer"><span>{rowCount} {rowCount === 1 ? 'row' : 'rows'}{selected.size > 0 && ` · ${selected.size} selected`}</span><span><CheckCheck size={13} />{completed} complete<span className="footer-separator">|</span>F2: Edit · Page Up: Column header</span></div>
-        <nav className="sheet-tabs" aria-label="Sheets">{workspace.sheets.map(s => <button key={s.id} className={`sheet-tab ${s.id === sheet.id ? 'active' : ''}`} aria-current={s.id === sheet.id ? 'page' : undefined} onClick={() => switchSheet(s.id)}><Table2 size={14} /><span>{s.name}</span><span className="sheet-tab-count">{s.rows.length}</span></button>)}<button className="sheet-tab-add" title="Add sheet" aria-label="Add sheet" onClick={() => openCreate('sheet', sheet.folderId)}><Plus size={17} /></button></nav>
-        </> : <div className="empty"><Table2 size={28} /><h3>No sheets yet</h3><button className="primary" onClick={() => openCreate('sheet')}>Create sheet</button></div>}
+        <nav className="sheet-tabs" aria-label="Sheets">{workspace.sheets.map(s => <button key={s.id} className={`sheet-tab ${s.id === selectedSheet?.id ? 'active' : ''}`} aria-current={s.id === selectedSheet?.id ? 'page' : undefined} onClick={() => switchSheet(s.id)}><Table2 size={14} /><span>{s.name}</span><span className="sheet-tab-count">{s.rows.length}</span></button>)}<button className="sheet-tab-add" title="Add sheet" aria-label="Add sheet" onClick={() => openCreate('sheet', sheet.folderId)}><Plus size={17} /></button></nav>
+        </> : <div className="empty"><Table2 size={28} /><h1>{workspaceName}</h1><p>{workspace.sheets.length ? 'Select a sheet from the sidebar.' : 'No sheets yet'}</p><button className="primary" onClick={() => openCreate('sheet')}>Create sheet</button></div>}
       </div>
       {threadRow && threadLabel && !openedList && <ThreadPanel key={threadRow.id} rowLabel={threadLabel}
         posts={threadRow.posts ?? []} composer={threadComposer} onClose={closeThread} onPost={text => postToRow(threadRow.id, text)} />}

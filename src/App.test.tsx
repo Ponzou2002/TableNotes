@@ -1,23 +1,28 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import App from './App'
 import { localRepository } from './repository'
 import { parseWorkspace } from './workspace'
 import type { Workspace } from './data'
 
-afterEach(() => { cleanup(); vi.restoreAllMocks() })
+afterEach(() => { cleanup(); window.history.replaceState(null, '', '/'); vi.restoreAllMocks() })
 
-function setup() {
+function setup(path = '/', extend?: (workspace: Workspace) => void) {
   const workspace: Workspace = { version: 1, sheets: [{ id: 'sheet', name: 'Test', description: '', icon: 'table', mainColumnId: 'title', columns: [{ id: 'title', name: 'Title', type: 'text' }], rows: [
     { id: 'parent', parentId: null, collapsed: false, cells: { title: 'Parent' } },
     { id: 'child', parentId: 'parent', collapsed: false, cells: { title: 'Child' } },
     { id: 'last', parentId: 'parent', collapsed: false, cells: { title: 'Last' } },
   ] }] }
+  extend?.(workspace)
+  window.history.replaceState(null, '', path)
   vi.spyOn(localRepository, 'load').mockReturnValue(workspace)
   const save = vi.spyOn(localRepository, 'save').mockImplementation(() => {})
   render(<App />)
-  fireEvent.click(screen.getByRole('button', { name: 'My Workspace 1 sheet' }))
+  if (path === '/') {
+    fireEvent.click(screen.getByRole('button', { name: 'My Workspace 1 sheet' }))
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Workspace items' })).getByRole('button', { name: 'Test' }))
+  }
   const cell = (label: string) => screen.getByRole('cell', { name: new RegExp(label) })
   const savedRows = () => save.mock.lastCall![0].sheets[0].rows
   return { cell, savedRows }
@@ -86,17 +91,21 @@ describe('workspace organization', () => {
       get types() { return [...values.keys()] },
     }
     const moveTo = (target: HTMLElement) => {
-      fireEvent.dragStart(within(tree).getByRole('button', { name: 'Test' }), { dataTransfer })
+      fireEvent.dragStart(within(tree).getByRole('button', { name: 'Renamed' }), { dataTransfer })
       fireEvent.dragOver(target, { dataTransfer })
       fireEvent.drop(target, { dataTransfer })
     }
     const loadSaved = () => parseWorkspace(vi.mocked(localRepository.save).mock.lastCall![0])
+    const originalPath = window.location.pathname
+    fireEvent.change(screen.getByLabelText('Sheet name'), { target: { value: 'Renamed' } })
+    expect(window.location.pathname).toBe(originalPath)
     moveTo(within(tree).getByRole('button', { name: '子' }))
     const [parent, child] = loadSaved().folders!
     expect(child.parentId).toBe(parent.id)
     expect(loadSaved().sheets[0].folderId).toBe(child.id)
     moveTo(screen.getByText('Workspace root'))
     expect(loadSaved().sheets[0].folderId).toBeUndefined()
+    expect(window.location.pathname).toBe(originalPath)
   })
 
   it('deletes a folder with its sheets, preserves other sheets, and saves an empty workspace', () => {
@@ -114,6 +123,7 @@ describe('workspace organization', () => {
     fireEvent.change(screen.getByLabelText('Location'), { target: { value: folder.id } })
     create('タスク')
     expect(parseWorkspace(save.mock.lastCall![0]).sheets[1].folderId).toBe(folder.id)
+    expect(window.location.pathname).toBe('/workspaces/default/sheets/' + save.mock.lastCall![0].sheets[1].id)
     fireEvent.click(screen.getByRole('button', { name: 'Options for Work' }))
     fireEvent.click(screen.getByRole('button', { name: 'Delete folder' }))
     expect(parseWorkspace(save.mock.lastCall![0]).folders).toEqual([])
@@ -123,6 +133,7 @@ describe('workspace organization', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete sheet' }))
     expect(screen.getByText('No sheets yet')).toBeTruthy()
     expect(parseWorkspace(save.mock.lastCall![0]).sheets).toEqual([])
+    expect(window.location.pathname).toBe('/workspaces/default')
   })
 })
 
@@ -338,5 +349,88 @@ describe('column resizing', () => {
     expect((table.querySelectorAll('col')[columnIndex] as HTMLElement).style.width).toBe('80px')
     expect(vi.mocked(localRepository.save).mock.lastCall![0].sheets[0].columns[0].width).toBe(80)
     expect(savedRows()).toHaveLength(3)
+  })
+})
+
+
+describe('URL routing', () => {
+  const extend = (workspace: Workspace) => {
+    workspace.lists = [{ id: 'choices', name: 'Choices', options: ['One'] }]
+    workspace.workspaces = [{ id: 'default', name: 'Additional', sheets: [
+      { ...workspace.sheets[0], id: 'additional-sheet', name: 'Additional sheet' },
+    ] }]
+  }
+
+  it('opens an additional workspace sheet directly and restores it on remount', () => {
+    setup('/workspaces/~default/sheets/additional-sheet', extend)
+    const name = () => screen.getByLabelText<HTMLInputElement>('Sheet name').value
+    expect(name()).toBe('Additional sheet')
+    cleanup()
+    render(<App />)
+    expect(name()).toBe('Additional sheet')
+    expect(window.location.pathname).toBe('/workspaces/~default/sheets/additional-sheet')
+  })
+
+  it('uses history for workspace, sheet, and list navigation without saving on transitions', async () => {
+    setup('/', extend)
+    const save = vi.mocked(localRepository.save)
+    const saveCount = save.mock.calls.length
+    fireEvent.change(screen.getByPlaceholderText('Search this sheet'), { target: { value: 'Parent' } })
+    const list = () => screen.getByRole('region', { name: 'Edit dropdown list' })
+    fireEvent.click(screen.getByRole('button', { name: 'Choices' }))
+    expect(window.location.pathname).toBe('/workspaces/default/lists/choices')
+    expect(list()).toBeTruthy()
+
+    window.history.back()
+    await waitFor(() => expect(screen.getByPlaceholderText<HTMLInputElement>('Search this sheet').value).toBe(''))
+    expect(window.location.pathname).toBe('/workspaces/default/sheets/sheet')
+    window.history.back()
+    await waitFor(() => expect(screen.getByText('Select a sheet from the sidebar.')).toBeTruthy())
+    expect(window.location.pathname).toBe('/workspaces/default')
+    window.history.forward()
+    await waitFor(() => expect(screen.getByLabelText('Sheet name')).toBeTruthy())
+    window.history.forward()
+    await waitFor(() => expect(list()).toBeTruthy())
+    expect(save.mock.calls).toHaveLength(saveCount)
+  })
+
+  it('opens a dropdown list directly, keeps its URL on rename, and leaves it after deletion', () => {
+    const path = '/workspaces/default/lists/choices'
+    setup(path, extend)
+    const editor = screen.getByRole('region', { name: 'Edit dropdown list' })
+    const name = within(editor).getByRole('textbox', { name: 'List name' })
+    fireEvent.change(name, { target: { value: 'Renamed choices' } })
+    fireEvent.blur(name)
+    expect(window.location.pathname).toBe(path)
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: 'List options for Renamed choices' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete dropdown list' }))
+    expect(window.location.pathname).toBe('/workspaces/default')
+    expect(screen.queryByRole('region', { name: 'Edit dropdown list' })).toBeNull()
+  })
+
+  it.each([
+    ['/workspaces/missing', 'Workspace not found.'],
+    ['/workspaces/default/sheets/missing', 'Sheet not found.'],
+    ['/workspaces/default/sheets/additional-sheet', 'Sheet not found.'],
+    ['/workspaces/~default/lists/choices', 'Dropdown list not found.'],
+    ['/workspaces/default/lists/deleted', 'Dropdown list not found.'],
+    ['/workspaces/default/sheets/%GG', 'Page not found.'],
+    ['/workspaces/default/sheets/sheet/extra', 'Page not found.'],
+  ])('shows an error and recovery for %s', (path, message) => {
+    setup(path, extend)
+    expect(screen.getByRole('alert').textContent).toBe(message)
+    expect(screen.queryByLabelText('Sheet name')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'All workspaces' }))
+    expect(window.location.pathname).toBe('/')
+    expect(screen.getByRole('heading', { name: 'Workspaces' })).toBeTruthy()
+  })
+
+  it('rejects a deleted original workspace', () => {
+    setup('/workspaces/default', workspace => {
+      workspace.defaultWorkspaceDeleted = true
+      workspace.sheets = []
+    })
+    expect(screen.getByRole('alert').textContent).toBe('Workspace not found.')
   })
 })

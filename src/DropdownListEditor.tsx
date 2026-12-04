@@ -2,9 +2,10 @@ import { useRef, useState } from 'react'
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
 import type { DropdownList } from './data'
 
-export default function DropdownListEditor({ list, returnToColumn, onClose, onChange }: {
+export default function DropdownListEditor({ list, returnToColumn, returnToSheet, onClose, onChange }: {
   list: DropdownList
   returnToColumn: boolean
+  returnToSheet: boolean
   onClose(): void
   onChange(change: Partial<Pick<DropdownList, 'name' | 'options'>>): void
 }) {
@@ -29,7 +30,7 @@ export default function DropdownListEditor({ list, returnToColumn, onClose, onCh
     event.preventDefault()
     onClose()
   }}>
-    <button className="tool" aria-keyshortcuts={returnToColumn ? 'Escape' : undefined} onClick={onClose}><ArrowLeft size={16} />{returnToColumn ? 'Back to column editor' : 'Back to sheet'}{returnToColumn && <kbd aria-hidden="true">Esc</kbd>}</button>
+    <button className="tool" aria-keyshortcuts={returnToColumn ? 'Escape' : undefined} onClick={onClose}><ArrowLeft size={16} />{returnToColumn ? 'Back to column editor' : returnToSheet ? 'Back to sheet' : 'Back to workspace'}{returnToColumn && <kbd aria-hidden="true">Esc</kbd>}</button>
     <label className="list-title">List name<input value={name} onChange={event => setName(event.target.value)} onBlur={saveName} maxLength={80} onKeyDown={event => {
       if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); input.current?.focus() }
     }} /></label>
