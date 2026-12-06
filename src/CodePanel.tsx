@@ -124,11 +124,18 @@ export default function CodePanel({ columns, code, errors, change, close }: {
       {code.blocks.length === 0 && <p>Add a block to format cells or calculate a value when its conditions match.</p>}
       {code.blocks.map((block, index) => {
         const update = (next: CodeBlock) => saveBlocks(code.blocks.map(item => item.id === next.id ? next : item))
+        const enabled = block.enabled !== false
+        const draft = block.results.length === 0
+        const state = !enabled ? 'disabled' : draft || errors.has(block.id) ? 'incomplete' : 'enabled'
+        const status = !enabled ? 'Disabled' : draft ? 'Not runnable: add a result' : errors.has(block.id) ? 'Rule has errors' : 'Enabled'
         return <article key={block.id} className={`code-block${block.collapsed ? ' code-block-collapsed' : ''}`}>
           <header><button type="button" className="tool code-collapse" aria-label={`${block.collapsed ? 'Expand' : 'Collapse'} rule ${index + 1}`}
             aria-expanded={!block.collapsed} aria-controls={`code-rule-body-${block.id}`} onClick={() => update({ ...block, collapsed: !block.collapsed })}>
             {block.collapsed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
-          </button><h3>{ruleName(block, columns)}{block.enabled === false && <small className="code-disabled">Disabled</small>}</h3><div className="code-controls code-block-actions">
+          </button><h3>{ruleName(block, columns)}</h3><div className="code-controls code-block-actions">
+            <button type="button" className={`tool code-rule-status status-${state}`} aria-label={`${enabled ? 'Disable' : 'Enable'} rule ${index + 1}`}
+              aria-description={status} aria-pressed={enabled} title={`${status}. Click to ${enabled ? 'disable' : 'enable'}.`}
+              onClick={() => update({ ...block, enabled: !enabled })}><span aria-hidden="true" /></button>
             <button type="button" className="tool" aria-label={`Move rule ${index + 1} up`} disabled={index === 0} onClick={() => move(index, -1)}><ArrowUp size={15} /></button>
             <button type="button" className="tool" aria-label={`Move rule ${index + 1} down`} disabled={index === code.blocks.length - 1} onClick={() => move(index, 1)}><ArrowDown size={15} /></button>
             <button type="button" className="tool" aria-label={`Delete rule ${index + 1}`} onClick={() => saveBlocks(code.blocks.filter(item => item.id !== block.id))}><Trash2 size={15} /></button>

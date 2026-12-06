@@ -162,7 +162,10 @@ tr.row-drop-after>td{box-shadow:inset 0 -2px var(--accent)}
 .code-block-collapsed:not(:has(.code-errors)){padding-bottom:6px}
 .code-collapse{flex-shrink:0}
 .code-block-actions{flex-shrink:0}
-.code-disabled{display:block;margin-top:4px;font-weight:400}
+.code-rule-status{flex-shrink:0;min-width:26px;justify-content:center}
+.code-rule-status>span{width:9px;height:9px;border-radius:50%;background:var(--text-secondary)}
+.code-rule-status.status-enabled>span{background:var(--success)}
+.code-rule-status.status-incomplete>span{background:var(--danger)}
 .rules-table h2{margin:0 0 12px;font-size:15px}
 .rules-table .dropdown-options th:last-child{width:80px;text-align:center}
 .rules-table .dropdown-options td:nth-child(2){text-align:center}
