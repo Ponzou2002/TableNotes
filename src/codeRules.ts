@@ -10,19 +10,27 @@ export type OutputMode = 'calculated' | 'override'
 export type Result =
   | { id: string; kind: 'format'; columnId: string | null; property: FormatProperty; value: string }
   | { id: string; kind: 'value'; columnId: string; then: ValueInput; otherwise?: ValueInput }
-export type CodeBlock = { id: string; condition: Group; results: Result[]; name?: string; enabled?: boolean }
+export type CodeBlock = { id: string; condition: Group; results: Result[]; name?: string; enabled?: boolean; collapsed?: boolean }
 export type SheetCode = { blocks: CodeBlock[]; outputModes: Record<string, OutputMode> }
 
 export function ruleName(block: CodeBlock, columns: { id: string; name: string }[]): string {
-  function describe(group: Group): string {
-    return group.conditions.map(condition => {
-      if (condition.kind === 'group') return `(${describe(condition)})`
-      const field = condition.columnId === null ? 'Indent level' : columns.find(column => column.id === condition.columnId)?.name ?? 'Missing column'
-      return condition.operator === 'is blank' ? `${field} is blank` : `${field} ${condition.operator} ${condition.value || 'Empty'}`
-    }).join(` ${group.join} `) || 'Always'
+  if (block.name?.trim()) return block.name.trim()
+  const fields = new Set<string | null>()
+  function collect(group: Group) {
+    for (const condition of group.conditions) {
+      if (condition.kind === 'group') collect(condition)
+      else fields.add(condition.columnId)
+    }
   }
-  const kinds = [block.results.some(result => result.kind === 'format') && 'Formatting', block.results.some(result => result.kind === 'value') && 'Set value'].filter(Boolean)
-  return block.name?.trim() || `${describe(block.condition)} → ${kinds.join(' + ') || 'No results'}`
+  collect(block.condition)
+  const [onlyField] = fields
+  const fieldName = fields.size > 1 ? (fields.has(null) ? 'Multiple fields' : 'Multiple columns')
+    : onlyField === undefined ? 'All rows' : onlyField === null ? 'Indent level'
+      : columns.find(column => column.id === onlyField)?.name ?? 'Missing column'
+  const hasValue = block.results.some(result => result.kind === 'value')
+  const hasDesign = block.results.some(result => result.kind === 'format')
+  const prefix = hasValue ? (hasDesign ? 'MULTIPLE' : 'VALUE') : 'DESIGN'
+  return `【${prefix}】 ${fieldName}`
 }
 
 export function validCode(value: unknown): value is SheetCode {
@@ -46,7 +54,8 @@ export function validCode(value: unknown): value is SheetCode {
     (input.kind === 'constant' || input.kind === 'expression') && typeof input.text === 'string'
   return object(value) && object(value.outputModes) && Object.values(value.outputModes).every(mode => mode === 'calculated' || mode === 'override') &&
     entries(value.blocks, block => (block.name === undefined || typeof block.name === 'string') &&
-      (block.enabled === undefined || typeof block.enabled === 'boolean') && group(block.condition) && entries(block.results, result => result.kind === 'format'
+      (block.enabled === undefined || typeof block.enabled === 'boolean') && (block.collapsed === undefined || typeof block.collapsed === 'boolean') &&
+      group(block.condition) && entries(block.results, result => result.kind === 'format'
       ? (result.columnId === null || typeof result.columnId === 'string') && formatProperties.some(property => property === result.property) && typeof result.value === 'string'
       : result.kind === 'value' && typeof result.columnId === 'string' && inputValue(result.then) &&
         (result.otherwise === undefined || inputValue(result.otherwise))))

@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Plus, Trash2, X } from 'lucide-react'
 import { comparisons, formatProperties, palettes, ruleName, type CodeBlock, type FormatProperty, type Group, type Result, type SheetCode, type ValueInput } from './codeRules'
 import { uid, type Column } from './data'
 import { supportsOutput } from './evaluateCode'
@@ -124,12 +124,16 @@ export default function CodePanel({ columns, code, errors, change, close }: {
       {code.blocks.length === 0 && <p>Add a block to format cells or calculate a value when its conditions match.</p>}
       {code.blocks.map((block, index) => {
         const update = (next: CodeBlock) => saveBlocks(code.blocks.map(item => item.id === next.id ? next : item))
-        return <article key={block.id} className="code-block">
-          <header><h3>{ruleName(block, columns)}{block.enabled === false && <small className="code-disabled">Disabled</small>}</h3><div className="code-controls code-block-actions">
+        return <article key={block.id} className={`code-block${block.collapsed ? ' code-block-collapsed' : ''}`}>
+          <header><button type="button" className="tool code-collapse" aria-label={`${block.collapsed ? 'Expand' : 'Collapse'} rule ${index + 1}`}
+            aria-expanded={!block.collapsed} aria-controls={`code-rule-body-${block.id}`} onClick={() => update({ ...block, collapsed: !block.collapsed })}>
+            {block.collapsed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
+          </button><h3>{ruleName(block, columns)}{block.enabled === false && <small className="code-disabled">Disabled</small>}</h3><div className="code-controls code-block-actions">
             <button type="button" className="tool" aria-label={`Move rule ${index + 1} up`} disabled={index === 0} onClick={() => move(index, -1)}><ArrowUp size={15} /></button>
             <button type="button" className="tool" aria-label={`Move rule ${index + 1} down`} disabled={index === code.blocks.length - 1} onClick={() => move(index, 1)}><ArrowDown size={15} /></button>
             <button type="button" className="tool" aria-label={`Delete rule ${index + 1}`} onClick={() => saveBlocks(code.blocks.filter(item => item.id !== block.id))}><Trash2 size={15} /></button>
           </div></header>
+          <div id={`code-rule-body-${block.id}`} className="code-block-body" hidden={block.collapsed}>
           <div className="code-controls">
             <label className="code-grow">Rule name<input maxLength={120} value={block.name ?? ''} placeholder={ruleName({ ...block, name: undefined }, columns)} onChange={event => update({ ...block, name: event.target.value || undefined })} /></label>
             <button type="button" className="tool" disabled={!block.name} onClick={() => update({ ...block, name: undefined })}>Use automatic name</button>
@@ -155,6 +159,7 @@ export default function CodePanel({ columns, code, errors, change, close }: {
           <div className="code-controls">
             <button type="button" className="tool" onClick={() => update({ ...block, results: [...block.results, { id: uid(), kind: 'format', columnId: null, property: 'backgroundColor', value: 'surface' }] })}><Plus size={15} /> Add formatting</button>
             <button type="button" className="tool" disabled={!outputColumns.length} onClick={() => update({ ...block, results: [...block.results, { id: uid(), kind: 'value', columnId: outputColumns[0].id, then: constant() }] })}><Plus size={15} /> Add set value</button>
+          </div>
           </div>
           {errors.has(block.id) && <ul className="code-errors" role="alert">{Array.from(errors.get(block.id) ?? [], message => <li key={message}>{message}</li>)}</ul>}
         </article>

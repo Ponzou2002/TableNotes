@@ -109,11 +109,14 @@ describe('sheet code', () => {
     fireEvent.change(name, { target: { value: 'Child formatting' } })
     expect(within(first).getByRole('heading', { name: 'Child formatting' })).toBeTruthy()
     fireEvent.click(within(first).getByRole('button', { name: 'Use automatic name' }))
-    expect(within(first).getByRole('heading', { name: 'Indent level >= 1 → Formatting' })).toBeTruthy()
+    expect(within(first).getByRole('heading', { name: '【DESIGN】 Indent level' })).toBeTruthy()
     fireEvent.change(name, { target: { value: 'Child formatting' } })
     fireEvent.change(within(first).getByRole('textbox', { name: 'Comparison value' }), { target: { value: '2' } })
     expect(cell('Row 2 Task').classList.contains('code-formatted')).toBe(false)
     fireEvent.change(within(first).getByRole('textbox', { name: 'Comparison value' }), { target: { value: '1' } })
+    expect(cell('Row 2 Task').classList.contains('code-formatted')).toBe(true)
+    fireEvent.click(within(first).getByRole('button', { name: 'Collapse rule 1' }))
+    expect(within(first).queryByRole('textbox', { name: 'Comparison value' })).toBeNull()
     expect(cell('Row 2 Task').classList.contains('code-formatted')).toBe(true)
 
     fireEvent.click(screen.getByRole('button', { name: 'Rules' }))
@@ -122,12 +125,12 @@ describe('sheet code', () => {
     const formatting = within(rules).getByRole('checkbox', { name: 'Enable Child formatting' }) as HTMLInputElement
     expect(formatting.checked).toBe(true)
     fireEvent.click(formatting)
-    fireEvent.click(within(rules).getByRole('checkbox', { name: /Enable Estimate >= 0/ }))
+    fireEvent.click(within(rules).getByRole('checkbox', { name: 'Enable 【VALUE】 Estimate' }))
     fireEvent.click(screen.getByRole('button', { name: 'Back to sheet' }))
     expect(cell('Row 2 Task').classList.contains('code-formatted')).toBe(false)
     expect(cell('Row 1 Double estimate: blank').getAttribute('title')).toBeNull()
     const persisted = parseWorkspace(JSON.parse(JSON.stringify(vi.mocked(localRepository.save).mock.lastCall![0])))
-    expect(persisted.sheets[0].code?.blocks[0]).toMatchObject({ name: 'Child formatting', enabled: false, results: [{ kind: 'format' }, { kind: 'format' }] })
+    expect(persisted.sheets[0].code?.blocks[0]).toMatchObject({ name: 'Child formatting', enabled: false, collapsed: true, results: [{ kind: 'format' }, { kind: 'format' }] })
   })
 
   it('persists edited blocks and zero overrides while recomputing read-only values', () => {
