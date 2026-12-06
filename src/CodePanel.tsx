@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Plus, Settings2, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Bold, ChevronDown, ChevronRight, Italic, Plus, RotateCcw, Settings2, Strikethrough, Trash2, Underline, X } from 'lucide-react'
 import { comparisons, evaluationResults, palettes, ruleName, type CodeBlock, type FormatGroup, type FormatProperty, type Group, type SheetCode, type ValueInput, type ValueResult } from './codeRules'
 import { uid, type Column } from './data'
 import { supportsOutput } from './evaluateCode'
@@ -10,6 +10,8 @@ const formatLabels: Record<FormatProperty, string> = {
   backgroundColor: 'Background color', color: 'Text color', fontSize: 'Font size',
   italic: 'Italic', bold: 'Bold', strike: 'Strikethrough', underline: 'Underline',
 }
+const textStyleIcons = { bold: Bold, italic: Italic, underline: Underline, strike: Strikethrough }
+const textStyles = ['bold', 'italic', 'underline', 'strike'] as const
 type ResultRowData = FormatGroup | ValueResult
 type ColorProperty = 'backgroundColor' | 'color'
 const newFormat = (): FormatGroup => ({ id: uid(), kind: 'format-group', columnId: null, settings: [] })
@@ -151,10 +153,20 @@ function ResultRow({ result, index, columns, code, change, changeCode, remove }:
     {details && (result.kind === 'format-group' ? <div className="code-controls code-result-details">
       {colors.filter(property => !current.has(property)).map(property => <div key={property} className="code-color-option"><span>{formatLabels[property]}</span>{colorChip(property)}</div>)}
       <label>Font size (px)<input type="number" min="6" max="72" placeholder="Unchanged" value={current.get('fontSize')?.value ?? ''} onChange={event => setProperty('fontSize', event.target.value || undefined)} /></label>
-      {(['italic', 'bold', 'strike', 'underline'] as const).map(property => <label key={property}>{formatLabels[property]}<select
-        value={current.get(property)?.value ?? ''} onChange={event => setProperty(property, event.target.value || undefined)}>
-        <option value="">Unchanged</option><option value="true">On</option><option value="false">Off</option>
-      </select></label>)}
+      <div className="code-text-styles" role="group" aria-label="Text styles">
+        {textStyles.map(property => {
+          const Icon = textStyleIcons[property]
+          const value = current.get(property)?.value
+          const on = value === 'true'
+          const status = value === undefined ? 'Unchanged' : on ? 'On' : 'Off'
+          return <button key={property} type="button" className="tool code-text-style" aria-label={formatLabels[property]}
+            aria-pressed={on} aria-description={status} title={`${formatLabels[property]}: ${status}`}
+            data-state={status.toLowerCase()} onClick={() => setProperty(property, on ? 'false' : 'true')}><Icon size={15} /></button>
+        })}
+        <button type="button" className="tool code-text-style" aria-label="Reset text styles" title="Reset text styles to Unchanged"
+          disabled={!textStyles.some(property => current.has(property))}
+          onClick={() => change({ ...result, settings: settings.filter(setting => !Object.hasOwn(textStyleIcons, setting.property)) })}><RotateCcw size={14} /></button>
+      </div>
     </div> : <div className="code-result-details">
       <div className="code-controls"><label>Output mode<select disabled={!result.columnId} value={code.outputModes[result.columnId] ?? 'calculated'} onChange={event => changeCode({ ...code, outputModes: { ...code.outputModes, [result.columnId]: event.target.value as SheetCode['outputModes'][string] } })}>
         <option value="calculated">Calculated only</option><option value="override">Allow override</option>

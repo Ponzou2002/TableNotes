@@ -163,9 +163,17 @@ describe('sheet code', () => {
       const color = within(format).getByRole('textbox', { name: 'Background color (RGB hex)' }) as HTMLInputElement
       expect(color.value).toBe('#00E5FF')
       fireEvent.change(color, { target: { value: '#BBEEFF' } })
-      fireEvent.change(within(format).getByRole('combobox', { name: 'Bold' }), { target: { value: 'true' } })
+      const bold = within(format).getByRole('button', { name: 'Bold' })
+      expect(bold.getAttribute('aria-description')).toBe('Unchanged')
+      fireEvent.click(bold)
+      expect(bold.getAttribute('aria-pressed')).toBe('true')
       expect(cell('Row 1 Task').style.getPropertyValue('--code-bg')).toBe('#BBEEFF')
       expect(cell('Row 1 Task').style.getPropertyValue('--code-bold')).toBe('700')
+      fireEvent.click(bold)
+      expect(cell('Row 1 Task').style.getPropertyValue('--code-bold')).toBe('400')
+      fireEvent.click(within(format).getByRole('button', { name: 'Reset text styles' }))
+      expect(bold.getAttribute('aria-description')).toBe('Unchanged')
+      expect(cell('Row 1 Task').style.getPropertyValue('--code-bg')).toBe('#BBEEFF')
     } finally { document.documentElement.style.removeProperty('--accent') }
     fireEvent.click(within(format).getByRole('button', { name: 'Close color editor' }))
     expect(within(format).queryByRole('textbox', { name: 'Background color (RGB hex)' })).toBeNull()
