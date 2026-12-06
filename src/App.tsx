@@ -73,9 +73,20 @@ export default function App({ server }: { server?: ServerWorkspace }) {
   const [saveAttempt, setSaveAttempt] = useState(0)
   const saveQueue = useRef(Promise.resolve())
   const [activeCell, setActiveCell] = useState<string | null>(null)
+  const [rangeAnchor, setRangeAnchor] = useState<string | null>(null)
+  const rangeDrag = useRef<string | null>(null)
   const [newCell, setNewCell] = useState<string | null>(null)
   const stopResizing = useRef<(() => void) | null>(null)
   useEffect(() => () => stopResizing.current?.(), [])
+  useEffect(() => {
+    const stop = () => { rangeDrag.current = null }
+    window.addEventListener('mouseup', stop)
+    window.addEventListener('blur', stop)
+    return () => {
+      window.removeEventListener('mouseup', stop)
+      window.removeEventListener('blur', stop)
+    }
+  }, [])
   const matchingSheets = item?.kind === 'sheet' ? workspace.sheets.filter(s => s.id === item.id) : []
   const selectedSheet = matchingSheets.length === 1 ? matchingSheets[0] : undefined
   const sheet = selectedSheet ?? emptySheet
@@ -194,6 +205,8 @@ export default function App({ server }: { server?: ServerWorkspace }) {
     update(s => ({ ...s, rows: changeIndent(s.rows, rowId, direction) }))
   }
   const navigateCell = (rowIndex: number, columnId: string, key: string, backwards: boolean) => {
+    const extending = backwards && key.startsWith('Arrow')
+    if (!extending) setRangeAnchor(null)
     if (key === 'PageUp') {
       setNewCell(null)
       setHeaderColumn(columnId)
@@ -234,8 +247,19 @@ export default function App({ server }: { server?: ServerWorkspace }) {
     else if (key === 'ArrowRight') col++
     else if (key === 'ArrowUp' || (key === 'Enter' && backwards)) row--
     else row++
-    if (rows[row] && sheet.columns[col]) setActiveCell(`${rows[row].id}:${sheet.columns[col].id}`)
+    if (rows[row] && sheet.columns[col]) {
+      if (extending) setRangeAnchor(anchor => anchor ?? `${rows[rowIndex].id}:${columnId}`)
+      setActiveCell(`${rows[row].id}:${sheet.columns[col].id}`)
+    }
   }
+  const rangePosition = (key: string | null) => {
+    const [rowId, columnId] = key?.split(':') ?? []
+    return { row: rows.findIndex(row => row.id === rowId), column: sheet.columns.findIndex(column => column.id === columnId) }
+  }
+  const rangeStart = rangePosition(rangeAnchor)
+  const rangeEnd = rangePosition(activeCell)
+  const hasRange = !headerColumn && rangeAnchor !== activeCell &&
+    Math.min(rangeStart.row, rangeStart.column, rangeEnd.row, rangeEnd.column) >= 0
   const resetItemUI = useCallback(() => {
     stopResizing.current?.()
     setQuery('')
@@ -252,6 +276,8 @@ export default function App({ server }: { server?: ServerWorkspace }) {
     threadTrigger.current = null
     setHeaderColumn(null)
     setActiveCell(null)
+    setRangeAnchor(null)
+    rangeDrag.current = null
     setNewCell(null)
   }, [])
   useEffect(() => {
@@ -753,11 +779,25 @@ export default function App({ server }: { server?: ServerWorkspace }) {
                   }}
                 ><MessageCircle size={14} /></button>
               </td>
-              {sheet.columns.map(c => {
+              {sheet.columns.map((c, columnIndex) => {
                 const key = `${r.id}:${c.id}`
                 const total = durationTotals.get(c.id)?.get(r.id)
                 return <GridCell key={c.id} column={c} options={c.type === 'status' ? optionsFor(c) : undefined} value={total ?? cellValue(r, c)} calculated={total !== undefined} label={`Row ${index + 1} ${c.name}`}
                   active={!headerColumn && activeCell === key} autoEdit={newCell === key}
+                  inRange={hasRange && index >= Math.min(rangeStart.row, rangeEnd.row) && index <= Math.max(rangeStart.row, rangeEnd.row) &&
+                    columnIndex >= Math.min(rangeStart.column, rangeEnd.column) && columnIndex <= Math.max(rangeStart.column, rangeEnd.column)}
+                  onRangeStart={extend => {
+                    const anchor = extend ? rangeAnchor ?? activeCell ?? key : key
+                    rangeDrag.current = anchor
+                    setRangeAnchor(extend ? anchor : null)
+                    setActiveCell(key)
+                  }}
+                  onRangeEnter={() => {
+                    if (!rangeDrag.current) return
+                    setRangeAnchor(rangeDrag.current)
+                    setActiveCell(key)
+                  }}
+                  onRangeClear={() => setRangeAnchor(null)}
                   entry={!activeCell && index === 0 && c.id === sheet.columns[0].id}
                   autoFocus={showFirstRow && !activeCell && !headerColumn && index === 0 && c.id === sheet.columns[0].id}
                   main={c.id === sheet.mainColumnId} depth={depth} hasChildren={hasChildren}

@@ -6,6 +6,10 @@ import { formatDuration, parseDuration } from './duration'
 
 type Props = {
   calculated?: boolean
+  inRange?: boolean
+  onRangeStart?(extend: boolean): void
+  onRangeEnter?(): void
+  onRangeClear?(): void
   column: Column; value: string; label: string; active: boolean; entry: boolean; autoEdit?: boolean; autoFocus?: boolean
   options?: string[]
   main: boolean; depth: number; hasChildren: boolean; expanded: boolean; canToggle: boolean
@@ -39,6 +43,7 @@ export default function GridCell(props: Props) {
   }, [editing])
   const begin = (initialValue = display) => {
     if (!canEdit || editingRef.current) return
+    props.onRangeClear?.()
     props.onSelect()
     setInvalidDuration(false)
     setDraft(initialValue)
@@ -66,10 +71,16 @@ export default function GridCell(props: Props) {
     ? (value ? <span className={`status status-${options.indexOf(value)}`}><span />{value}</span> : null)
     : <span className="cell-value">{display}</span>
   return <td ref={cellRef} tabIndex={active || props.entry ? 0 : -1}
+    aria-selected={props.inRange || undefined}
     aria-label={`${props.label}: ${column.type === 'checkbox' ? (value === 'true' ? 'checked' : 'unchecked') : display || 'blank'}${props.calculated ? ' (sum of child durations)' : column.type === 'thread' ? ' (read-only)' : editing ? ' (editing)' : ''}`}
     title={props.calculated ? 'Sum of child durations' : undefined}
-    className={`${props.main ? 'first-cell' : ''} ${column.type === 'status' ? 'status-cell' : ''} ${column.type === 'text' || column.type === 'thread' ? 'text-cell' : ''} ${active ? 'active-cell' : ''} ${editing ? 'editing-cell' : ''}`}
+    className={`${props.main ? 'first-cell' : ''} ${column.type === 'status' ? 'status-cell' : ''} ${column.type === 'text' || column.type === 'thread' ? 'text-cell' : ''} ${active ? 'active-cell' : ''} ${editing ? 'editing-cell' : ''} ${props.inRange ? 'range-cell' : ''}`}
     onFocus={props.onSelect}
+    onMouseDown={e => {
+      if (e.button !== 0 || editingRef.current || (e.target as HTMLElement).closest('button,input,textarea,select')) return
+      props.onRangeStart?.(e.shiftKey)
+    }}
+    onMouseEnter={e => { if (e.buttons & 1) props.onRangeEnter?.() }}
     onClick={e => { if (!editingRef.current && !(e.target as HTMLElement).closest('button,input,textarea')) { props.onSelect(); cellRef.current?.focus() } }}
     onDoubleClick={e => { if (!(e.target as HTMLElement).closest('button,input,textarea')) begin() }}
     onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) finish(true, false) }}
@@ -104,6 +115,7 @@ export default function GridCell(props: Props) {
       }
       if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && (e.key === '[' || e.key === ']')) { e.preventDefault(); props.onIndent(e.key === ']' ? 'in' : 'out'); return }
       if (e.ctrlKey || e.altKey || e.metaKey) return
+      if (e.key === 'Escape') props.onRangeClear?.()
       if (column.type === 'checkbox' && e.key === ' ') {
         e.preventDefault()
         toggleCheckbox()

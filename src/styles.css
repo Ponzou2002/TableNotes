@@ -138,3 +138,6 @@ th.thread-gutter>svg{position:static;vertical-align:middle}
 .column-drag:active{cursor:grabbing}
 .column-header.column-drop-before{box-shadow:inset 2px 0 var(--accent)}
 .column-header.column-drop-after{box-shadow:inset -2px 0 var(--accent)}
+.column-header .column-name{max-width:calc(100% - 40px)}
+td .cell-value{user-select:none}
+tr td.range-cell,tr:hover td.range-cell{background:var(--accent-subtle)}

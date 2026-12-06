@@ -28,6 +28,52 @@ function setup(path = '/', extend?: (workspace: Workspace) => void) {
   return { cell, savedRows }
 }
 
+describe('table selection and column order', () => {
+  function setupTwoColumns() {
+    return setup('/', workspace => {
+      const sheet = workspace.sheets[0]
+      sheet.columns.push({ id: 'notes', name: 'Notes', type: 'text' })
+      sheet.rows[0].cells.notes = 'Keep with parent'
+    })
+  }
+
+  it('selects a rectangle by dragging or extending with the keyboard', () => {
+    const { cell } = setupTwoColumns()
+    const first = cell('Row 1 Title')
+    const opposite = cell('Row 2 Notes')
+    const count = () => document.querySelectorAll('.range-cell').length
+
+    fireEvent.mouseDown(first, { button: 0 })
+    fireEvent.mouseOver(opposite, { buttons: 1 })
+    fireEvent.mouseUp(window)
+    expect(count()).toBe(4)
+    expect(opposite.classList.contains('range-cell')).toBe(true)
+    fireEvent.keyDown(opposite, { key: 'Escape' })
+    expect(count()).toBe(0)
+
+    fireEvent.click(first)
+    fireEvent.keyDown(first, { key: 'ArrowRight', shiftKey: true })
+    fireEvent.keyDown(cell('Row 1 Notes'), { key: 'ArrowDown', shiftKey: true })
+    expect(count()).toBe(4)
+    fireEvent.keyDown(opposite, { key: 'ArrowDown' })
+    expect(count()).toBe(0)
+  })
+
+  it('saves a dragged column in its new position while keeping values and the outline column', () => {
+    setupTwoColumns()
+    const target = screen.getByRole('columnheader', { name: 'Column: Title' })
+    vi.spyOn(target, 'getBoundingClientRect').mockReturnValue({ left: 10, width: 100 } as DOMRect)
+    const dataTransfer = { setData: vi.fn() }
+    fireEvent.dragStart(screen.getByTitle('Drag to move Notes'), { dataTransfer })
+    const drop = new MouseEvent('drop', { bubbles: true, clientX: 25 })
+    fireEvent(target, drop)
+    const sheet = vi.mocked(localRepository.save).mock.lastCall![0].sheets[0]
+    expect(sheet.columns.map(column => column.id)).toEqual(['notes', 'title'])
+    expect(sheet.mainColumnId).toBe('title')
+    expect(sheet.rows[0].cells).toEqual({ title: 'Parent', notes: 'Keep with parent' })
+  })
+})
+
 describe('workspace organization', () => {
   it('renames and deletes the original workspace from home without affecting another workspace', () => {
     setup()
