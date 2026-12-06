@@ -1,6 +1,6 @@
-import { useRef } from 'react'
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Plus, Trash2, X } from 'lucide-react'
-import { comparisons, palettes, ruleName, type CodeBlock, type FormatProperty, type Group, type Result, type SheetCode, type ValueInput } from './codeRules'
+import { useRef, useState } from 'react'
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Plus, Settings2, Trash2, X } from 'lucide-react'
+import { comparisons, evaluationResults, palettes, ruleName, type CodeBlock, type FormatGroup, type FormatProperty, type Group, type SheetCode, type ValueInput, type ValueResult } from './codeRules'
 import { uid, type Column } from './data'
 import { supportsOutput } from './evaluateCode'
 
@@ -10,7 +10,9 @@ const formatLabels: Record<FormatProperty, string> = {
   backgroundColor: 'Background color', color: 'Text color', fontSize: 'Font size',
   italic: 'Italic', bold: 'Bold', strike: 'Strikethrough', underline: 'Underline',
 }
-type FormatResult = Extract<Result, { kind: 'format' }>
+type ResultRowData = FormatGroup | ValueResult
+type ColorProperty = 'backgroundColor' | 'color'
+const newFormat = (): FormatGroup => ({ id: uid(), kind: 'format-group', columnId: null, settings: [] })
 
 function ColumnOptions({ columns, selected }: { columns: Column[]; selected?: string }) {
   return <>{selected && !columns.some(column => column.id === selected) && <option value={selected}>Missing column</option>}
@@ -82,61 +84,93 @@ function paletteHex(name: string) {
   return getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim()
 }
 
-function ColorEditor({ label, value, fallback, change }: {
-  label: string; value: string | undefined; fallback: typeof palettes[number]; change(value?: string): void
+function ColorEditor({ label, value, change, close }: {
+  label: string; value: string | undefined; change(value?: string): void; close(): void
 }) {
-  const hex = palettes.some(item => item === value) ? paletteHex(value!) : value ?? ''
+  const hex = value && palettes.some(item => item === value) ? paletteHex(value) : value ?? ''
   return <div className="code-color">
-    <label className="code-check"><input type="checkbox" checked={value !== undefined} onChange={event => change(event.target.checked ? fallback : undefined)} /> {label}</label>
-    {value !== undefined && <>
+      <div className="code-controls">
+        <label>{label} (RGB hex)<input value={hex} placeholder="#00E5FF" onChange={event => change(event.target.value)} /></label>
+        <label>{label} picker<input type="color" value={/^#[0-9a-f]{6}$/i.test(hex) ? hex : '#000000'} onChange={event => change(event.target.value)} /></label>
+        <button type="button" className="tool" aria-label="Close color editor" onClick={close}><X size={14} /></button>
+      </div>
       <div className="code-swatches" role="group" aria-label={`${label} palette`}>{palettes.map(color => {
         const name = color.charAt(0).toUpperCase() + color.slice(1).replace('-', ' ')
         return <button key={color} type="button" className="code-swatch" style={{ backgroundColor: `var(--${color})` }}
           aria-label={`${label}: ${name}`} title={name} onClick={() => change(paletteHex(color) || color)} />
       })}</div>
-      <div className="code-controls">
-        <label>{label} (RGB hex)<input value={hex} placeholder="#00E5FF" onChange={event => change(event.target.value)} /></label>
-        <label>{label} picker<input type="color" value={/^#[0-9a-f]{6}$/i.test(hex) ? hex : '#000000'} onChange={event => change(event.target.value)} /></label>
-      </div>
-    </>}
+      {value !== undefined && <button type="button" className="tool" onClick={() => { change(undefined); close() }}>Clear color</button>}
   </div>
 }
 
-function FormatEditor({ target, results, columns, change }: {
-  target: string | null; results: FormatResult[]; columns: Column[]; change(target: string | null, results: FormatResult[]): void
+function ResultRow({ result, index, columns, code, change, changeCode, remove }: {
+  result: ResultRowData; index: number; columns: Column[]; code: SheetCode
+  change(result: ResultRowData): void; changeCode(code: SheetCode): void; remove(): void
 }) {
-  const current = new Map(results.map(result => [result.property, result]))
+  const [details, setDetails] = useState(false)
+  const [color, setColor] = useState<ColorProperty | null>(null)
+  const settings = result.kind === 'format-group' ? result.settings : []
+  const current = new Map(settings.map(setting => [setting.property, setting]))
+  const outputColumns = columns.filter(supportsOutput)
   const setProperty = (property: FormatProperty, value?: string) => {
+    if (result.kind !== 'format-group') return
     const previous = current.get(property)
-    if (value === undefined) change(target, results.filter(result => result.property !== property))
-    else if (previous) change(target, results.map(result => result === previous ? { ...result, value } : result))
-    else change(target, [...results, { id: uid(), kind: 'format', columnId: target, property, value }])
+    const next = value === undefined ? settings.filter(setting => setting.property !== property)
+      : previous ? settings.map(setting => setting === previous ? { ...setting, value } : setting)
+        : [...settings, { id: uid(), property, value }]
+    change({ ...result, settings: next })
   }
-  return <div className="code-format-editor">
-    <div className="code-controls"><label>Apply to<select value={target === null ? 'row' : `column:${target}`} onChange={event => {
-      const next = event.target.value === 'row' ? null : event.target.value.slice(7)
-      change(next, results.map(result => ({ ...result, columnId: next })))
-    }}>
-      <option value="row">Entire row</option>
-      {target && !columns.some(column => column.id === target) && <option value={`column:${target}`}>Missing column</option>}
-      {columns.map(column => <option key={column.id} value={`column:${column.id}`}>{column.name}</option>)}
-    </select></label></div>
-    <ColorEditor label={formatLabels.backgroundColor} value={current.get('backgroundColor')?.value} fallback="surface" change={value => setProperty('backgroundColor', value)} />
-    <ColorEditor label={formatLabels.color} value={current.get('color')?.value} fallback="text-primary" change={value => setProperty('color', value)} />
-    <div className="code-controls">
+  const colorChip = (property: ColorProperty) => {
+    const value = current.get(property)?.value
+    const fill = value && palettes.some(item => item === value) ? `var(--${value})` : /^#[0-9a-f]{6}$/i.test(value ?? '') ? value : undefined
+    return <button key={property} type="button" className="code-color-chip" style={{ backgroundColor: fill }}
+      aria-label={`Edit ${formatLabels[property].toLowerCase()}`} title={`${formatLabels[property]}: ${value || 'Unchanged'}`}
+      aria-expanded={color === property} onClick={() => setColor(color === property ? null : property)}>{!fill && <Plus size={12} />}</button>
+  }
+  const colors = ['backgroundColor', 'color'] as const
+  return <div className="code-result-entry" role="group" aria-label={`Result ${index + 1}`}>
+    <div className="code-result-row">
+      <select aria-label="Result type" value={result.kind} onChange={event => {
+        setColor(null)
+        setDetails(event.target.value === 'value')
+        change(event.target.value === 'format-group' ? { ...newFormat(), id: result.id }
+          : { id: result.id, kind: 'value', columnId: '', then: constant() })
+      }}><option value="format-group">Format</option><option value="value" disabled={!outputColumns.length}>Value</option></select>
+      {result.kind === 'format-group' ? <select className="code-result-target" aria-label="Apply to" title="Apply to" value={result.columnId === null ? 'row' : `column:${result.columnId}`} onChange={event => change({ ...result, columnId: event.target.value === 'row' ? null : event.target.value.slice(7) })}>
+        <option value="row">Entire row</option>
+        {result.columnId && !columns.some(column => column.id === result.columnId) && <option value={`column:${result.columnId}`}>Missing column</option>}
+        {columns.map(column => <option key={column.id} value={`column:${column.id}`}>{column.name}</option>)}
+      </select> : <select className="code-result-target" aria-label="Output column" title="Output column" value={result.columnId} onChange={event => change({ ...result, columnId: event.target.value })}>
+        <option value="">Choose a column</option><ColumnOptions columns={outputColumns} selected={result.columnId} />
+      </select>}
+      {result.kind === 'format-group' && colors.filter(property => current.has(property)).map(colorChip)}
+      <button type="button" className="tool" aria-label={details ? 'Hide result settings' : 'Edit result settings'} aria-expanded={details}
+        title={details ? 'Hide result settings' : 'Edit result settings'} onClick={() => setDetails(!details)}><Settings2 size={15} /></button>
+      <button type="button" className="tool" aria-label="Remove result" title="Remove result" onClick={remove}><X size={15} /></button>
+    </div>
+    {details && (result.kind === 'format-group' ? <div className="code-controls code-result-details">
+      {colors.filter(property => !current.has(property)).map(property => <div key={property} className="code-color-option"><span>{formatLabels[property]}</span>{colorChip(property)}</div>)}
       <label>Font size (px)<input type="number" min="6" max="72" placeholder="Unchanged" value={current.get('fontSize')?.value ?? ''} onChange={event => setProperty('fontSize', event.target.value || undefined)} /></label>
       {(['italic', 'bold', 'strike', 'underline'] as const).map(property => <label key={property}>{formatLabels[property]}<select
         value={current.get(property)?.value ?? ''} onChange={event => setProperty(property, event.target.value || undefined)}>
         <option value="">Unchanged</option><option value="true">On</option><option value="false">Off</option>
       </select></label>)}
-    </div>
+    </div> : <div className="code-result-details">
+      <div className="code-controls"><label>Output mode<select disabled={!result.columnId} value={code.outputModes[result.columnId] ?? 'calculated'} onChange={event => changeCode({ ...code, outputModes: { ...code.outputModes, [result.columnId]: event.target.value as SheetCode['outputModes'][string] } })}>
+        <option value="calculated">Calculated only</option><option value="override">Allow override</option>
+      </select></label></div>
+      <ValueEditor label="IF value" value={result.then} columns={columns} change={then => change({ ...result, then })} />
+      <label className="code-check"><input type="checkbox" checked={result.otherwise !== undefined} onChange={event => change({ ...result, otherwise: event.target.checked ? constant() : undefined })} /> Use ELSE value</label>
+      {result.otherwise && <ValueEditor label="ELSE value" value={result.otherwise} columns={columns} change={otherwise => change({ ...result, otherwise })} />}
+    </div>)}
+    {color && result.kind === 'format-group' && <ColorEditor label={formatLabels[color]} value={current.get(color)?.value}
+      change={value => setProperty(color, value)} close={() => setColor(null)} />}
   </div>
 }
 
 export default function CodePanel({ columns, code, errors, change, close }: {
   columns: Column[]; code: SheetCode; errors: Map<string, Set<string>>; change(code: SheetCode): void; close(): void
 }) {
-  const outputColumns = columns.filter(supportsOutput)
   const saveBlocks = (blocks: CodeBlock[]) => change({ ...code, blocks })
   const move = (index: number, direction: number) => {
     const blocks = [...code.blocks]
@@ -147,16 +181,15 @@ export default function CodePanel({ columns, code, errors, change, close }: {
     saveBlocks(blocks)
   }
   return <section className="code-panel" aria-label="Sheet code">
-    <header className="code-heading"><h2>Code</h2><button type="button" className="tool" onClick={() => saveBlocks([...code.blocks, { id: uid(), condition: newGroup(), results: [] }])}><Plus size={16} /> Add block</button>
+    <header className="code-heading"><h2>Code</h2><button type="button" className="tool" onClick={() => saveBlocks([...code.blocks, { id: uid(), condition: newGroup(), results: [newFormat()] }])}><Plus size={16} /> Add block</button>
       <button type="button" className="tool" aria-label="Close code" onClick={close}><X size={18} /></button></header>
     <div className="code-notebook">
       {code.blocks.length === 0 && <p>Add a block to format cells or calculate a value when its conditions match.</p>}
       {code.blocks.map((block, index) => {
         const update = (next: CodeBlock) => saveBlocks(code.blocks.map(item => item.id === next.id ? next : item))
-        const result = block.results[0]
-        const replace = (next: Result) => update({ ...block, results: [next] })
+        const results = block.results.filter((result): result is ResultRowData => result.kind !== 'format')
         const enabled = block.enabled !== false
-        const draft = block.results.length === 0
+        const draft = evaluationResults(block.results).length === 0
         const state = !enabled ? 'disabled' : draft || errors.has(block.id) ? 'incomplete' : 'enabled'
         const status = !enabled ? 'Disabled' : draft ? 'Not runnable: choose a format setting' : errors.has(block.id) ? 'Rule has errors' : 'Enabled'
         return <article key={block.id} className={`code-block${block.collapsed ? ' code-block-collapsed' : ''}`}>
@@ -177,26 +210,14 @@ export default function CodePanel({ columns, code, errors, change, close }: {
               <button type="button" className="tool" disabled={!block.name} onClick={() => update({ ...block, name: undefined })}>Use automatic name</button>
             </div>
             <ConditionGroup group={block.condition} columns={columns} change={condition => update({ ...block, condition })} />
-            <fieldset className="code-result"><legend>Result</legend>
-              <div className="code-controls"><label>Result type<select value={result?.kind ?? 'format'} onChange={event => {
-                if (event.target.value === 'format') update({ ...block, results: [] })
-                else replace({ id: uid(), kind: 'value', columnId: '', then: constant() })
-              }}><option value="format">Format</option><option value="value" disabled={!outputColumns.length}>Value</option></select></label></div>
-              {result?.kind === 'value' ? <>
-                <div className="code-controls">
-                  <label>Output column<select value={result.columnId} onChange={event => replace({ ...result, columnId: event.target.value })}>
-                    <option value="">Choose an output column</option><ColumnOptions columns={outputColumns} selected={result.columnId} />
-                  </select></label>
-                  <label>Output mode<select disabled={!result.columnId} value={code.outputModes[result.columnId] ?? 'calculated'} onChange={event => change({ ...code, outputModes: { ...code.outputModes, [result.columnId]: event.target.value as SheetCode['outputModes'][string] } })}>
-                    <option value="calculated">Calculated only</option><option value="override">Allow override</option>
-                  </select></label>
-                </div>
-                <ValueEditor label="IF value" value={result.then} columns={columns} change={then => replace({ ...result, then })} />
-                <label className="code-check"><input type="checkbox" checked={result.otherwise !== undefined} onChange={event => replace({ ...result, otherwise: event.target.checked ? constant() : undefined })} /> Use ELSE value</label>
-                {result.otherwise && <ValueEditor label="ELSE value" value={result.otherwise} columns={columns} change={otherwise => replace({ ...result, otherwise })} />}
-              </> : <FormatEditor target={result ? result.columnId : block.formatTarget ?? null}
-                results={block.results.filter((item): item is FormatResult => item.kind === 'format')} columns={columns}
-                change={(formatTarget, results) => update({ ...block, formatTarget, results })} />}
+            <fieldset className="code-result"><legend>Results</legend>
+              {results.map((result, index) => <ResultRow key={result.id} result={result} index={index} columns={columns} code={code}
+                change={next => update({ ...block, results: block.results.map(item => item.id === result.id ? next : item) })} changeCode={change}
+                remove={() => {
+                  const remaining = block.results.filter(item => item.id !== result.id)
+                  update({ ...block, results: remaining.length ? remaining : [newFormat()] })
+                }} />)}
+              <button type="button" className="tool" onClick={() => update({ ...block, results: [...block.results, newFormat()] })}><Plus size={14} />Add result</button>
             </fieldset>
           </div>
           {errors.has(block.id) && <ul className="code-errors" role="alert">{Array.from(errors.get(block.id) ?? [], message => <li key={message}>{message}</li>)}</ul>}

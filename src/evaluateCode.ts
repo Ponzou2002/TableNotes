@@ -1,5 +1,5 @@
 import { compileExpression } from './codeExpression'
-import { palettes, type FormatProperty, type Group, type OutputMode, type Result, type ValueInput } from './codeRules'
+import { evaluationResults, palettes, type FormatProperty, type Group, type OutputMode, type LegacyFormat, type ValueInput } from './codeRules'
 import type { Column, Sheet } from './data'
 import { parseDuration } from './duration'
 
@@ -92,11 +92,11 @@ export function evaluateCode(sheet: Sheet, baseValue: (row: Sheet['rows'][number
 
   const assignments = new Map<string, Assignment[]>()
   const dependencies = new Map<string, Set<string>>()
-  const formatting: { condition: Group; result: Extract<Result, { kind: 'format' }>; value: string }[] = []
+  const formatting: { condition: Group; result: LegacyFormat; value: string }[] = []
   for (const block of blocks) {
     let conditionRefs: Set<string> | undefined
     try { conditionRefs = conditionColumns(block.condition) } catch (error) { report(block.id, error) }
-    for (const result of block.results) {
+    for (const result of evaluationResults(block.results)) {
       try {
         if (result.kind === 'format') {
           if (result.columnId !== null) columnFor(result.columnId)

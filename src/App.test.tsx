@@ -137,7 +137,8 @@ describe('sheet code', () => {
     expect(cell('Row 2 Task').classList.contains('code-formatted')).toBe(false)
     expect(cell('Row 1 Double estimate: blank').getAttribute('title')).toBeNull()
     const persisted = parseWorkspace(JSON.parse(JSON.stringify(vi.mocked(localRepository.save).mock.lastCall![0])))
-    expect(persisted.sheets[0].code?.blocks[0]).toMatchObject({ name: 'Child formatting', enabled: false, collapsed: true, results: [{ kind: 'format' }, { kind: 'format' }] })
+    expect(persisted.sheets[0].code?.blocks[0]).toMatchObject({ name: 'Child formatting', enabled: false, collapsed: true,
+      results: [{ kind: 'format-group', settings: [{ property: 'backgroundColor' }, { property: 'bold' }] }] })
   })
 
   it('persists edited blocks and zero overrides while recomputing read-only values', () => {
@@ -147,24 +148,32 @@ describe('sheet code', () => {
     fireEvent.click(within(panel).getByRole('button', { name: 'Add block' }))
     expect(within(panel).getByRole('button', { name: 'Disable rule 6' }).getAttribute('aria-description')).toBe('Not runnable: choose a format setting')
     const draft = within(panel).getAllByRole('article')[5]
-    expect(within(draft).getByRole('group', { name: 'Result' })).toBeTruthy()
+    expect(within(draft).getByRole('group', { name: 'Results' })).toBeTruthy()
     expect(within(draft).queryByRole('button', { name: 'Add formatting' })).toBeNull()
-    fireEvent.change(within(draft).getByRole('combobox', { name: 'Result type' }), { target: { value: 'value' } })
-    expect(within(draft).getByRole('checkbox', { name: 'Use ELSE value' })).toBeTruthy()
-    fireEvent.change(within(draft).getByRole('combobox', { name: 'Result type' }), { target: { value: 'format' } })
-    fireEvent.click(within(draft).getByRole('checkbox', { name: 'Background color' }))
+    const format = within(draft).getByRole('group', { name: 'Result 1' })
+    expect((within(format).getByRole('combobox', { name: 'Apply to' }) as HTMLSelectElement).value).toBe('row')
+    expect(within(format).queryByRole('textbox', { name: 'Background color (RGB hex)' })).toBeNull()
+    fireEvent.click(within(format).getByRole('button', { name: 'Edit result settings' }))
+    fireEvent.click(within(format).getByRole('button', { name: 'Edit background color' }))
     const accent = 'Background color: Accent'
     document.documentElement.style.setProperty('--accent', '#00E5FF')
     try {
-      expect(within(within(draft).getByRole('group', { name: 'Background color palette' })).getAllByRole('button')).toHaveLength(6)
-      fireEvent.click(within(draft).getByRole('button', { name: accent }))
-      const color = within(draft).getByRole('textbox', { name: 'Background color (RGB hex)' }) as HTMLInputElement
+      expect(within(within(format).getByRole('group', { name: 'Background color palette' })).getAllByRole('button')).toHaveLength(6)
+      fireEvent.click(within(format).getByRole('button', { name: accent }))
+      const color = within(format).getByRole('textbox', { name: 'Background color (RGB hex)' }) as HTMLInputElement
       expect(color.value).toBe('#00E5FF')
       fireEvent.change(color, { target: { value: '#BBEEFF' } })
-      fireEvent.change(within(draft).getByRole('combobox', { name: 'Bold' }), { target: { value: 'true' } })
+      fireEvent.change(within(format).getByRole('combobox', { name: 'Bold' }), { target: { value: 'true' } })
       expect(cell('Row 1 Task').style.getPropertyValue('--code-bg')).toBe('#BBEEFF')
       expect(cell('Row 1 Task').style.getPropertyValue('--code-bold')).toBe('700')
     } finally { document.documentElement.style.removeProperty('--accent') }
+    fireEvent.click(within(format).getByRole('button', { name: 'Close color editor' }))
+    expect(within(format).queryByRole('textbox', { name: 'Background color (RGB hex)' })).toBeNull()
+    fireEvent.click(within(draft).getByRole('button', { name: 'Add result' }))
+    const second = within(draft).getByRole('group', { name: 'Result 2' })
+    fireEvent.change(within(second).getByRole('combobox', { name: 'Result type' }), { target: { value: 'value' } })
+    expect(within(second).getByRole('checkbox', { name: 'Use ELSE value' })).toBeTruthy()
+    expect(cell('Row 1 Task').style.getPropertyValue('--code-bg')).toBe('#BBEEFF')
     fireEvent.click(within(panel).getByRole('button', { name: 'Move rule 6 up' }))
     expect(within(panel).getAllByRole('article')).toHaveLength(6)
     expect(cell('Row 1 Double estimate: 2h 0m').getAttribute('title')).toBe('Calculated only')
