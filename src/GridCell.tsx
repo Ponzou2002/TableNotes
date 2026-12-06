@@ -131,6 +131,7 @@ export default function GridCell(props: Props) {
       }
     }}>
     <div className="cell-content" style={props.main ? { paddingLeft: props.depth * 18 } : undefined}>
+      {props.main && props.depth > 0 && <span className="indent-bands" style={{ width: props.depth * 18 }} aria-hidden="true" />}
       {props.main && (props.hasChildren ? <button tabIndex={-1} className="outline-toggle" aria-label={props.expanded ? 'Collapse child rows' : 'Expand child rows'} aria-expanded={props.expanded} disabled={!props.canToggle} onClick={props.onToggle}>{props.expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}</button> : <span className="outline-spacer" />)}
       {editing ? column.type === 'status'
         ? <select size={Math.max(2, Math.min(options.length, 8))} ref={el => { editorRef.current = el }} aria-label={`Edit ${props.label}`} value={draft} onChange={e => setDraft(e.target.value)}><option value="" hidden disabled />{value && !options.includes(value) && <option value={value} hidden>{value}</option>}{options.map(option => <option key={option}>{option}</option>)}</select>
