@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { flushSync } from 'react-dom'
 import type { Column } from './data'
+import { formatDuration, parseDuration } from './duration'
 
 type Props = {
   column: Column; value: string; label: string; active: boolean; entry: boolean; autoEdit?: boolean; autoFocus?: boolean
@@ -15,44 +16,56 @@ type Props = {
 export default function GridCell(props: Props) {
   const { column, value, active } = props
   const options = props.options ?? []
+  const isDuration = column.type === 'duration'
+  const display = isDuration ? formatDuration(value) : value
+  const canType = column.type === 'text' || isDuration
   const [editing, setEditing] = useState(false)
+  const [invalidDuration, setInvalidDuration] = useState(false)
   const [draft, setDraft] = useState(value)
   const cellRef = useRef<HTMLTableCellElement>(null)
   const editorRef = useRef<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null>(null)
   const editingRef = useRef(false)
 
   useEffect(() => { if (active || props.autoFocus) cellRef.current?.focus() }, [active, props.autoFocus])
-  const canEdit = column.type === 'text' || column.type === 'date' || (column.type === 'status' && options.length > 0)
-  useEffect(() => { if (props.autoEdit && active && canEdit) { setDraft(value); editingRef.current = true; setEditing(true) } }, [props.autoEdit, active, canEdit])
+  const canEdit = canType || column.type === 'date' || (column.type === 'status' && options.length > 0)
+  useEffect(() => { if (props.autoEdit && active && canEdit) { setDraft(display); editingRef.current = true; setEditing(true) } }, [props.autoEdit, active, canEdit])
   useEffect(() => {
     if (editing) {
       editorRef.current?.focus()
       const editor = editorRef.current
-      if (editor instanceof HTMLTextAreaElement) editor.setSelectionRange(editor.value.length, editor.value.length)
+      if (editor instanceof HTMLTextAreaElement || (isDuration && editor instanceof HTMLInputElement)) editor.setSelectionRange(editor.value.length, editor.value.length)
     }
   }, [editing])
-  const begin = (initialValue = value) => {
+  const begin = (initialValue = display) => {
     if (!canEdit || editingRef.current) return
     props.onSelect()
+    setInvalidDuration(false)
     setDraft(initialValue)
     editingRef.current = true
     setEditing(true)
   }
   const finish = (commit: boolean, focus = true) => {
-    if (!editingRef.current) return
+    if (!editingRef.current) return true
+    const nextValue = commit && isDuration ? parseDuration(draft) : draft
+    if (nextValue === null && focus) {
+      setInvalidDuration(true)
+      return false
+    }
     editingRef.current = false
     setEditing(false)
-    if (commit && draft !== value) props.onCommit(draft)
+    setInvalidDuration(false)
+    if (commit && nextValue !== null && nextValue !== value) props.onCommit(nextValue)
     if (focus) cellRef.current?.focus()
+    return true
   }
   const toggleCheckbox = () => props.onCommit(value === 'true' ? 'false' : 'true')
   const displayedValue = column.type === 'checkbox'
     ? <input type="checkbox" className="value-checkbox" tabIndex={-1} aria-label={props.label} checked={value === 'true'} onChange={toggleCheckbox} />
     : column.type === 'status'
     ? (value ? <span className={`status status-${options.indexOf(value)}`}><span />{value}</span> : null)
-    : <span className="cell-value">{value}</span>
+    : <span className="cell-value">{display}</span>
   return <td ref={cellRef} tabIndex={active || props.entry ? 0 : -1}
-    aria-label={`${props.label}: ${column.type === 'checkbox' ? (value === 'true' ? 'checked' : 'unchecked') : value || 'blank'}${column.type === 'thread' ? ' (read-only)' : editing ? ' (editing)' : ''}`}
+    aria-label={`${props.label}: ${column.type === 'checkbox' ? (value === 'true' ? 'checked' : 'unchecked') : display || 'blank'}${column.type === 'thread' ? ' (read-only)' : editing ? ' (editing)' : ''}`}
     className={`${props.main ? 'first-cell' : ''} ${column.type === 'status' ? 'status-cell' : ''} ${column.type === 'text' || column.type === 'thread' ? 'text-cell' : ''} ${active ? 'active-cell' : ''} ${editing ? 'editing-cell' : ''}`}
     onFocus={props.onSelect}
     onClick={e => { if (!editingRef.current && !(e.target as HTMLElement).closest('button,input,textarea')) { props.onSelect(); cellRef.current?.focus() } }}
@@ -60,7 +73,7 @@ export default function GridCell(props: Props) {
     onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) finish(true, false) }}
     onKeyDown={e => {
       if (e.nativeEvent.isComposing || e.keyCode === 229 || e.key === 'Process') {
-        if (!editingRef.current && column.type === 'text' && !e.nativeEvent.isComposing) flushSync(() => begin(''))
+        if (!editingRef.current && canType && !e.nativeEvent.isComposing) flushSync(() => begin(''))
         return
       }
       if (e.key === 'F2') {
@@ -82,7 +95,7 @@ export default function GridCell(props: Props) {
         }
         else if (e.key === 'Enter' || e.key === 'Tab' || e.key === 'Insert' || e.key === 'PageUp') {
           e.preventDefault()
-          finish(true)
+          if (!finish(true)) return
           if (e.key !== 'Enter' || column.type !== 'status') props.onNavigate(e.key, e.shiftKey)
         }
         return
@@ -98,7 +111,7 @@ export default function GridCell(props: Props) {
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Insert', 'PageUp'].includes(e.key)) {
         e.preventDefault()
         props.onNavigate(e.key, e.shiftKey)
-      } else if (column.type === 'text' && ([...e.key].length === 1 || e.key === 'Dead')) {
+      } else if (canType && ([...e.key].length === 1 || e.key === 'Dead')) {
         if (e.key === 'Dead') flushSync(() => begin(''))
         else { e.preventDefault(); begin(e.key) }
       }
@@ -111,7 +124,11 @@ export default function GridCell(props: Props) {
           <div className="text-editor-measure" aria-hidden="true">{draft}{'\u200b'}</div>
           <textarea ref={el => { editorRef.current = el }} rows={1} aria-label={`Edit ${props.label}`} value={draft} onChange={e => setDraft(e.target.value)} />
         </div>
-        : <input ref={el => { editorRef.current = el }} aria-label={`Edit ${props.label}`} type="date" value={draft} onChange={e => setDraft(e.target.value)} />
+        : <input ref={el => { editorRef.current = el }} aria-label={`Edit ${props.label}`} type={isDuration ? 'text' : 'date'} value={draft}
+            placeholder={isDuration ? '150 or 2:30' : undefined}
+            aria-invalid={invalidDuration || undefined}
+            aria-description={isDuration ? (invalidDuration ? 'Enter minutes or hours and minutes, for example 150 or 2:30.' : 'Enter minutes or hours:minutes.') : undefined}
+            onChange={e => { setDraft(e.target.value); setInvalidDuration(false) }} />
         : displayedValue}
     </div>
   </td>

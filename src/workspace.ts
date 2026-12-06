@@ -2,7 +2,7 @@ import type { Workspace, WorkspaceContents } from './data.ts'
 function valid(value: unknown): value is WorkspaceContents {
   if (!value || typeof value !== 'object') return false
   const w = value as Workspace
-  return Array.isArray(w.sheets) && w.sheets.every(s => s && typeof s.id === 'string' && typeof s.name === 'string' && typeof s.description === 'string' && typeof s.icon === 'string' && Array.isArray(s.columns) && s.columns.length > 0 && s.columns.every(c => typeof c.id === 'string' && typeof c.name === 'string' && ['text', 'status', 'checkbox', 'thread', 'date'].includes(c.type) && (c.width === undefined || (typeof c.width === 'number' && Number.isFinite(c.width) && c.width >= 80))) && Array.isArray(s.rows) && s.rows.every(r => typeof r.id === 'string' && r.cells && typeof r.cells === 'object' && Object.values(r.cells).every(v => typeof v === 'string')))
+  return Array.isArray(w.sheets) && w.sheets.every(s => s && typeof s.id === 'string' && typeof s.name === 'string' && typeof s.description === 'string' && typeof s.icon === 'string' && Array.isArray(s.columns) && s.columns.length > 0 && s.columns.every(c => typeof c.id === 'string' && typeof c.name === 'string' && ['text', 'status', 'checkbox', 'thread', 'date', 'duration'].includes(c.type) && (c.width === undefined || (typeof c.width === 'number' && Number.isFinite(c.width) && c.width >= 80))) && Array.isArray(s.rows) && s.rows.every(r => typeof r.id === 'string' && r.cells && typeof r.cells === 'object' && Object.values(r.cells).every(v => typeof v === 'string')))
 }
 export function parseWorkspace(parsed: unknown): Workspace {
   if (!parsed || (parsed as Workspace).version !== 1) throw new Error('Invalid saved data.')

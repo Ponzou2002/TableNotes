@@ -1,10 +1,11 @@
-export type ColumnType = 'text' | 'status' | 'checkbox' | 'thread' | 'date'
+export type ColumnType = 'text' | 'status' | 'checkbox' | 'thread' | 'date' | 'duration'
 export type Column = { id: string; name: string; type: ColumnType; width?: number; listId?: string }
 export const columnTypes = [
   { value: 'text', label: 'Text' },
   { value: 'status', label: 'Dropdown list' },
   { value: 'checkbox', label: 'Checkbox' },
   { value: 'thread', label: 'Latest post' },
+  { value: 'duration', label: 'Duration' },
 ] as const
 export type ThreadPost = { id: string; text: string; createdAt: string }
 export type Row = { id: string; cells: Record<string, string>; parentId: string | null; collapsed: boolean; posts?: ThreadPost[] }

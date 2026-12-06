@@ -685,7 +685,7 @@ export default function App({ server }: { server?: ServerWorkspace }) {
                 onFocus={() => setHeaderColumn(c.id)}
                 onKeyDown={event => navigateHeader(event, c, index)}
               >
-                <span className="column-type" aria-hidden="true">{{ text: 'Aa', status: '▾', checkbox: '☑', thread: '▤', date: '▦' }[c.type]}</span>
+                <span className="column-type" aria-hidden="true">{{ text: 'Aa', status: '▾', checkbox: '☑', thread: '▤', date: '▦', duration: '◷' }[c.type]}</span>
                 <button className="column-name" tabIndex={-1} title={`Edit ${c.name} (F2)`} onClick={() => openColumn(c)}>{c.name}</button>
                 <span className="column-resize" role="separator" aria-label={`Resize ${c.name} column`} aria-orientation="vertical" onMouseDown={e => resizeColumn(e, c)} />
               </th>)}

@@ -4,9 +4,9 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import GridCell from './GridCell'
 
 afterEach(cleanup)
-function setup(type: 'text' | 'date' | 'status' = 'text', options = ['Not started', 'Done']) {
+function setup(type: 'text' | 'date' | 'status' | 'duration' = 'text', options = ['Not started', 'Done']) {
   const onCommit = vi.fn(), onNavigate = vi.fn(), onIndent = vi.fn()
-  render(<table><tbody><tr><GridCell column={{ id: 'title', name: 'Title', type }} options={options} value={type === 'status' ? 'Not started' : '元の値'} label="Row 1 Title" active entry main depth={0} hasChildren={false} expanded={false} canToggle onSelect={() => {}} onCommit={onCommit} onToggle={() => {}} onNavigate={onNavigate} onIndent={onIndent} /></tr></tbody></table>)
+  render(<table><tbody><tr><GridCell column={{ id: 'title', name: 'Title', type }} options={options} value={type === 'status' ? 'Not started' : type === 'duration' ? '90' : '元の値'} label="Row 1 Title" active entry main depth={0} hasChildren={false} expanded={false} canToggle onSelect={() => {}} onCommit={onCommit} onToggle={() => {}} onNavigate={onNavigate} onIndent={onIndent} /></tr></tbody></table>)
   return { td: screen.getByRole('cell'), onCommit, onNavigate, onIndent }
 }
 describe('cell selection and editing', () => {
@@ -131,5 +131,34 @@ describe('cell selection and editing', () => {
     fireEvent.keyDown(editor, { key: 'Tab', shiftKey: true })
     expect(onCommit).toHaveBeenCalledExactlyOnceWith('次へ')
     expect(onNavigate).toHaveBeenCalledWith('Tab', true)
+  })
+})
+
+describe('duration cells', () => {
+  it.each([
+    ['150', '150'], ['１５０', '150'], ['1:45', '105'],
+    ['１：４５', '105'], ['1：４５', '105'],
+  ])('stores %s as %s minutes', (input, minutes) => {
+    const { td, onCommit, onNavigate } = setup('duration')
+    expect(td.textContent).toBe('1:30')
+    fireEvent.keyDown(td, { key: 'F2' })
+    const editor = screen.getByRole('textbox') as HTMLInputElement
+    expect(editor.value).toBe('1:30')
+    fireEvent.change(editor, { target: { value: input } })
+    fireEvent.keyDown(editor, { key: 'Enter' })
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith(minutes)
+    expect(onNavigate).toHaveBeenCalledExactlyOnceWith('Enter', false)
+  })
+
+  it('keeps invalid keyboard edits open for correction', () => {
+    const { td, onCommit, onNavigate } = setup('duration')
+    fireEvent.keyDown(td, { key: '１' })
+    const editor = screen.getByRole('textbox') as HTMLInputElement
+    expect(editor.value).toBe('１')
+    fireEvent.change(editor, { target: { value: '1:60' } })
+    fireEvent.keyDown(editor, { key: 'Enter' })
+    expect(editor.getAttribute('aria-invalid')).toBe('true')
+    expect(onCommit).not.toHaveBeenCalled()
+    expect(onNavigate).not.toHaveBeenCalled()
   })
 })
