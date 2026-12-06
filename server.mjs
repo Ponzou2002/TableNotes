@@ -17,6 +17,10 @@ db.exec(`
 `)
 const read = db.prepare('SELECT revision, document FROM workspace WHERE id = 1')
 const insert = db.prepare('INSERT OR IGNORE INTO workspace VALUES (1, 1, ?)')
+if (process.env.TABLE_NOTE_CODE_DEMO === '1' && !read.get()) {
+  const { createCodeDemo } = await import('./src/codeDemo.ts')
+  insert.run(JSON.stringify(parseWorkspace(createCodeDemo())))
+}
 const update = db.prepare('UPDATE workspace SET revision = revision + 1, document = ? WHERE id = 1 AND revision = ?')
 const bodyLimit = 10 * 1024 * 1024
 

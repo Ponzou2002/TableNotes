@@ -1,4 +1,5 @@
 import type { Workspace, WorkspaceContents } from './data.ts'
+import { validCode } from './codeRules.ts'
 function valid(value: unknown): value is WorkspaceContents {
   if (!value || typeof value !== 'object') return false
   const w = value as Workspace
@@ -58,6 +59,7 @@ function validateContents(contents: WorkspaceContents) {
   }
   // Older workspaces have neither a main-column marker nor hierarchy fields.
   for (const sheet of contents.sheets) {
+    if (sheet.code !== undefined && !validCode(sheet.code)) throw new Error('Invalid sheet code.')
     if (sheet.columns.some(c => c.listId !== undefined && (c.type !== 'status' || !listIds.has(c.listId)))) {
       throw new Error('Invalid dropdown list reference.')
     }

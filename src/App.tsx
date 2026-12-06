@@ -5,12 +5,16 @@ import { sumChildDurations } from './duration'
 import { localRepository, toCSV } from './repository'
 import { WorkspaceConflict } from './serverRepository'
 import GridCell from './GridCell'
+import CodePanel from './CodePanel'
+import { evaluateCode } from './evaluateCode'
+import type { SheetCode } from './codeRules'
 import DropdownListEditor from './DropdownListEditor'
 import ThreadPanel from './ThreadPanel'
 import { parsePath, workspacePath, type ItemRoute } from './routing'
 import { changeIndent, deleteRows, moveSibling, previousSibling, visibleRows } from './hierarchy'
 
 const emptySheet: Sheet = { id: '', name: '', description: '', icon: 'table', mainColumnId: '', columns: [], rows: [] }
+const emptyCode: SheetCode = { blocks: [], outputModes: {} }
 const defaultWorkspaceName = 'My Workspace'
 const sheetDragType = 'application/x-table-note-sheet'
 const MIN_COLUMN_WIDTH = 80
@@ -39,7 +43,7 @@ export default function App({ server }: { server?: ServerWorkspace }) {
   const [filter, setFilter] = useState('')
   const [sort, setSort] = useState<'' | 'asc' | 'desc'>('')
   const [selected, setSelected] = useState<Set<string>>(new Set())
-  const [panel, setPanel] = useState<'workspace' | 'rename-workspace' | 'sheet' | 'folder' | 'column' | 'filter' | 'menu' | null>(null)
+  const [panel, setPanel] = useState<'workspace' | 'rename-workspace' | 'sheet' | 'folder' | 'column' | 'filter' | 'menu' | 'code' | null>(null)
   const [workspaceMenu, setWorkspaceMenu] = useState<string | null>(null)
   const [renamingWorkspace, setRenamingWorkspace] = useState('')
   const [name, setName] = useState('')
@@ -95,6 +99,9 @@ export default function App({ server }: { server?: ServerWorkspace }) {
   const durationTotals = useMemo(() => new Map(sheet.columns
     .filter(column => column.type === 'duration' && column.sumChildren)
     .map(column => [column.id, sumChildDurations(sheet.rows, column.id)])), [sheet.columns, sheet.rows])
+  const code = useMemo(() => evaluateCode(sheet, (row, column) => durationTotals.get(column.id)?.get(row.id) ?? cellValue(row, column)), [sheet, durationTotals])
+  const displayedValue = (row: Row, column: Column) => code.values.get(row.id)?.get(column.id) ??
+    (code.modes.has(column.id) ? '' : durationTotals.get(column.id)?.get(row.id) ?? cellValue(row, column))
   const sheetIsEmpty = sheet.rows.length === 0
   const firstRow = useMemo<Row>(() => ({ id: uid(), parentId: null, collapsed: false, cells: {} }), [workspaceId, sheet.id, sheetIsEmpty])
   const showFirstRow = Boolean(selectedSheet) && sheetIsEmpty && !query && !filter
@@ -600,7 +607,7 @@ export default function App({ server }: { server?: ServerWorkspace }) {
   }
   const exportCSV = () => {
     const exportRows = showFirstRow ? [] : rows.map(row => ({
-      cells: Object.fromEntries(sheet.columns.map(column => [column.id, durationTotals.get(column.id)?.get(row.id) ?? cellValue(row, column)])),
+      cells: Object.fromEntries(sheet.columns.map(column => [column.id, displayedValue(row, column)])),
     }))
     const url = URL.createObjectURL(new Blob([toCSV(sheet.columns, exportRows)], { type: 'text/csv;charset=utf-8' }))
     const link = document.createElement('a')
@@ -693,8 +700,10 @@ export default function App({ server }: { server?: ServerWorkspace }) {
           }}
         /> : selectedSheet ? <>
         <div className="page-heading"><Table2 size={17} /><input aria-label="Sheet name" className="sheet-title" value={sheet.name} maxLength={80} onChange={e => update(s => ({ ...s, name: e.target.value }))} /><input className="description" aria-label="Sheet description" placeholder="Sheet description" value={sheet.description} onChange={e => update(s => ({ ...s, description: e.target.value }))} /><button className="icon-button" aria-label="Sheet options" onClick={() => setPanel(panel === 'menu' ? null : 'menu')}><MoreHorizontal size={19} /></button></div>
-        <div className="toolbar"><div className="toolbar-left"><button className="tool" aria-label="Indent row" title="Indent under the previous sibling (Ctrl+])" disabled={!hierarchyEditable || !targetId || !previousSibling(sheet.rows, targetId)} onClick={() => indent('in')}><IndentIncrease size={15} />Indent</button><button className="tool" aria-label="Outdent row" title="Outdent one level (Ctrl+[)" disabled={!hierarchyEditable || !target?.parentId} onClick={() => indent('out')}><IndentDecrease size={15} />Outdent</button><button className={filter ? 'tool active-tool' : 'tool'} onClick={() => setPanel(panel === 'filter' ? null : 'filter')}><ListFilter size={15} />Filter{filter && <span className="filter-dot" />}</button><button className={`tool ${sort ? 'active-tool' : ''}`} onClick={() => setSort(sort === '' ? 'asc' : sort === 'asc' ? 'desc' : '')}>{sort === 'asc' ? <ArrowUp size={15} /> : sort === 'desc' ? <ArrowDown size={15} /> : <ArrowUpDown size={15} />}Sort</button>{selected.size > 0 && <button className="tool danger" onClick={() => { update(s => ({ ...s, rows: deleteRows(s.rows, selected) })); setSelected(new Set()) }}><Trash2 size={14} />Delete {selected.size} {selected.size === 1 ? 'row' : 'rows'}</button>}</div><div className="toolbar-right"><label className="search"><Search size={15} /><input id="table-search" placeholder="Search this sheet" value={query} onChange={e => setQuery(e.target.value)} />{query && <button aria-label="Clear search" onClick={() => setQuery('')}><X size={13} /></button>}</label><button className="primary" onClick={addRow}><Plus size={16} />Add row</button></div></div>
+        <div className="toolbar"><div className="toolbar-left"><button className="tool" aria-label="Indent row" title="Indent under the previous sibling (Ctrl+])" disabled={!hierarchyEditable || !targetId || !previousSibling(sheet.rows, targetId)} onClick={() => indent('in')}><IndentIncrease size={15} />Indent</button><button className="tool" aria-label="Outdent row" title="Outdent one level (Ctrl+[)" disabled={!hierarchyEditable || !target?.parentId} onClick={() => indent('out')}><IndentDecrease size={15} />Outdent</button><button className={filter ? 'tool active-tool' : 'tool'} onClick={() => setPanel(panel === 'filter' ? null : 'filter')}><ListFilter size={15} />Filter{filter && <span className="filter-dot" />}</button><button className={`tool ${sort ? 'active-tool' : ''}`} onClick={() => setSort(sort === '' ? 'asc' : sort === 'asc' ? 'desc' : '')}>{sort === 'asc' ? <ArrowUp size={15} /> : sort === 'desc' ? <ArrowDown size={15} /> : <ArrowUpDown size={15} />}Sort</button>{selected.size > 0 && <button className="tool danger" onClick={() => { update(s => ({ ...s, rows: deleteRows(s.rows, selected) })); setSelected(new Set()) }}><Trash2 size={14} />Delete {selected.size} {selected.size === 1 ? 'row' : 'rows'}</button>}<button type="button" className={panel === 'code' ? 'tool active-tool' : 'tool'} aria-expanded={panel === 'code'} onClick={() => setPanel(panel === 'code' ? null : 'code')}>Code</button></div><div className="toolbar-right"><label className="search"><Search size={15} /><input id="table-search" placeholder="Search this sheet" value={query} onChange={e => setQuery(e.target.value)} />{query && <button aria-label="Clear search" onClick={() => setQuery('')}><X size={13} /></button>}</label><button className="primary" onClick={addRow}><Plus size={16} />Add row</button></div></div>
         {panel === 'filter' && <div className="filter-panel"><span>{statusColumn?.name ?? 'Status'}</span><select aria-label="Filter by dropdown value" value={filter} disabled={!statusColumn} onChange={e => setFilter(e.target.value)}><option value="">All</option>{statusColumn && optionsFor(statusColumn).map(option => <option key={option}>{option}</option>)}</select>{!statusColumn && <small>Add a dropdown column to use filters.</small>}<button className="tool" onClick={() => { setFilter(''); setPanel(null) }}>Clear</button></div>}
+        {panel === 'code' && <CodePanel columns={sheet.columns} code={sheet.code ?? emptyCode} errors={code.errors}
+          change={code => update(current => ({ ...current, code }))} close={() => setPanel(null)} />}
         <div className="table-wrap">
           <table style={{ width: 78 + sheet.columns.reduce((total, column) => total + columnWidth(column, sheet.mainColumnId), 0) }}>
             <colgroup>
@@ -824,7 +833,8 @@ export default function App({ server }: { server?: ServerWorkspace }) {
               {sheet.columns.map((c, columnIndex) => {
                 const key = `${r.id}:${c.id}`
                 const total = durationTotals.get(c.id)?.get(r.id)
-                return <GridCell key={c.id} column={c} options={c.type === 'status' ? optionsFor(c) : undefined} value={total ?? cellValue(r, c)} calculated={total !== undefined} label={`Row ${index + 1} ${c.name}`}
+                return <GridCell key={c.id} column={c} options={c.type === 'status' ? optionsFor(c) : undefined} value={displayedValue(r, c)} calculated={total !== undefined && !code.modes.has(c.id)} label={`Row ${index + 1} ${c.name}`}
+                  codeMode={code.modes.get(c.id)} manualValue={r.cells[c.id]} codeFormat={code.styles.get(r.id)?.get(c.id)}
                   active={!headerColumn && activeCell === key} autoEdit={newCell === key}
                   inRange={hasRange && index >= Math.min(rangeStart.row, rangeEnd.row) && index <= Math.max(rangeStart.row, rangeEnd.row) &&
                     columnIndex >= Math.min(rangeStart.column, rangeEnd.column) && columnIndex <= Math.max(rangeStart.column, rangeEnd.column)}

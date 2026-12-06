@@ -5,6 +5,7 @@ import App from './App'
 import { localRepository } from './repository'
 import { parseWorkspace } from './workspace'
 import type { Workspace } from './data'
+import { createCodeDemo } from './codeDemo'
 
 afterEach(() => { cleanup(); window.history.replaceState(null, '', '/'); vi.restoreAllMocks() })
 
@@ -86,6 +87,40 @@ describe('table selection and column order', () => {
     expect(savedRows().map(row => [row.id, row.parentId])).toEqual([
       ['parent', null], ['last', 'parent'], ['child', 'parent'], ['grandchild', 'child'],
     ])
+  })
+})
+
+describe('sheet code', () => {
+  it('persists edited blocks and zero overrides while recomputing read-only values', () => {
+    const { cell, savedRows } = setup('/workspaces/default/sheets/code-playground', workspace => Object.assign(workspace, createCodeDemo()))
+    fireEvent.click(screen.getByRole('button', { name: 'Code' }))
+    const panel = screen.getByRole('region', { name: 'Sheet code' })
+    fireEvent.click(within(panel).getByRole('button', { name: 'Add block' }))
+    fireEvent.click(within(panel).getByRole('button', { name: 'Move rule 6 up' }))
+    expect(within(panel).getAllByRole('article')).toHaveLength(6)
+    expect(cell('Row 1 Double estimate: 2h 0m').getAttribute('title')).toBe('Calculated only')
+    fireEvent.keyDown(cell('Row 1 Double estimate'), { key: 'F2' })
+    expect(screen.queryByRole('textbox', { name: 'Edit Row 1 Double estimate' })).toBeNull()
+    fireEvent.keyDown(cell('Row 1 With buffer'), { key: '0' })
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Edit Row 1 With buffer' }), { key: 'Tab' })
+    expect(savedRows()[0].cells.buffer).toBe('0')
+    fireEvent.keyDown(cell('Row 1 Estimate'), { key: '9' })
+    const editor = screen.getByRole('textbox', { name: 'Edit Row 1 Estimate' })
+    fireEvent.change(editor, { target: { value: '90' } })
+    fireEvent.keyDown(editor, { key: 'Tab' })
+    expect(cell('Row 1 Double estimate: 3h 0m')).toBeTruthy()
+    expect(cell('Row 1 With buffer: 0m')).toBeTruthy()
+    expect(savedRows()[0].cells.double).toBeUndefined()
+
+    const persisted = parseWorkspace(JSON.parse(JSON.stringify(vi.mocked(localRepository.save).mock.lastCall![0])))
+    cleanup()
+    vi.mocked(localRepository.load).mockReturnValue(persisted)
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Code' }))
+    expect(within(screen.getByRole('region', { name: 'Sheet code' })).getAllByRole('article')).toHaveLength(6)
+    expect(cell('Row 1 With buffer: 0m')).toBeTruthy()
+    fireEvent.keyDown(cell('Row 1 With buffer'), { key: 'Delete' })
+    expect(cell('Row 1 With buffer: 3h 15m')).toBeTruthy()
   })
 })
 

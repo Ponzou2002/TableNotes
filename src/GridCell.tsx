@@ -1,11 +1,15 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { flushSync } from 'react-dom'
 import type { Column } from './data'
+import type { FormatProperty } from './codeRules'
 import { formatDuration, parseDuration } from './duration'
 
 type Props = {
   calculated?: boolean
+  codeMode?: 'calculated' | 'override'
+  manualValue?: string
+  codeFormat?: Partial<Record<FormatProperty, string>>
   inRange?: boolean
   onRangeStart?(extend: boolean): void
   onRangeEnter?(): void
@@ -23,17 +27,29 @@ export default function GridCell(props: Props) {
   const options = props.options ?? []
   const isDuration = column.type === 'duration'
   const display = isDuration ? formatDuration(value) : value
-  const canType = !props.calculated && (column.type === 'text' || isDuration)
+  const readOnly = props.codeMode === 'calculated' || (props.calculated && props.codeMode !== 'override')
+  const format = props.codeFormat
+  const decoration = format && (format.underline !== undefined || format.strike !== undefined)
+    ? [format.underline === 'true' && 'underline', format.strike === 'true' && 'line-through'].filter(Boolean).join(' ') || 'none' : undefined
+  const codeStyle = format && {
+    '--code-bg': format.backgroundColor, '--code-fg': format.color, '--code-size': format.fontSize,
+    '--code-italic': format.italic === undefined ? undefined : format.italic === 'true' ? 'italic' : 'normal',
+    '--code-bold': format.bold === undefined ? undefined : format.bold === 'true' ? '700' : '400',
+    '--code-decoration': decoration,
+  } as CSSProperties | undefined
+  const canType = !readOnly && (column.type === 'text' || isDuration)
   const [editing, setEditing] = useState(false)
   const [invalidDuration, setInvalidDuration] = useState(false)
   const [draft, setDraft] = useState(value)
   const cellRef = useRef<HTMLTableCellElement>(null)
   const editorRef = useRef<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null>(null)
   const editingRef = useRef(false)
+  const changed = useRef(false)
+  const changeDraft = (value: string) => { changed.current = true; setDraft(value) }
 
   useEffect(() => { if (active || props.autoFocus) cellRef.current?.focus() }, [active, props.autoFocus])
-  const canEdit = canType || column.type === 'date' || (column.type === 'status' && options.length > 0)
-  useEffect(() => { if (props.autoEdit && active && canEdit) { setDraft(display); editingRef.current = true; setEditing(true) } }, [props.autoEdit, active, canEdit])
+  const canEdit = !readOnly && (canType || column.type === 'date' || (column.type === 'status' && options.length > 0))
+  useEffect(() => { if (props.autoEdit && active && canEdit) { changed.current = false; setDraft(display); editingRef.current = true; setEditing(true) } }, [props.autoEdit, active, canEdit])
   useEffect(() => {
     if (editing) {
       editorRef.current?.focus()
@@ -44,12 +60,13 @@ export default function GridCell(props: Props) {
   useLayoutEffect(() => {
     if (editingRef.current && active && document.activeElement === document.body) editorRef.current?.focus()
   }, [active, props.depth])
-  const begin = (initialValue = display) => {
+  const begin = (initialValue?: string) => {
     if (!canEdit || editingRef.current) return
     props.onRangeClear?.()
     props.onSelect()
     setInvalidDuration(false)
-    setDraft(initialValue)
+    changed.current = initialValue !== undefined
+    setDraft(initialValue ?? display)
     editingRef.current = true
     setEditing(true)
   }
@@ -63,21 +80,24 @@ export default function GridCell(props: Props) {
     editingRef.current = false
     setEditing(false)
     setInvalidDuration(false)
-    if (commit && nextValue !== null && nextValue !== value) props.onCommit(nextValue)
+    if (commit && !readOnly && nextValue !== null && (props.codeMode === 'override'
+      ? changed.current && nextValue !== (props.manualValue ?? '')
+      : nextValue !== value)) props.onCommit(nextValue)
     if (focus) cellRef.current?.focus()
     return true
   }
-  const toggleCheckbox = () => props.onCommit(value === 'true' ? 'false' : 'true')
+  const toggleCheckbox = () => { if (!readOnly) props.onCommit(value === 'true' ? 'false' : 'true') }
   const displayedValue = column.type === 'checkbox'
-    ? <input type="checkbox" className="value-checkbox" tabIndex={-1} aria-label={props.label} checked={value === 'true'} onChange={toggleCheckbox} />
+    ? <input type="checkbox" className="value-checkbox" tabIndex={-1} aria-label={props.label} checked={value === 'true'} disabled={readOnly} onChange={toggleCheckbox} />
     : column.type === 'status'
     ? (value ? <span className={`status status-${options.indexOf(value)}`}><span />{value}</span> : null)
     : <span className="cell-value">{display}</span>
   return <td ref={cellRef} tabIndex={active || props.entry ? 0 : -1}
     aria-selected={props.inRange || undefined}
-    aria-label={`${props.label}: ${column.type === 'checkbox' ? (value === 'true' ? 'checked' : 'unchecked') : display || 'blank'}${props.calculated ? ' (sum of child durations)' : column.type === 'thread' ? ' (read-only)' : editing ? ' (editing)' : ''}`}
-    title={props.calculated ? 'Sum of child durations' : undefined}
-    className={`${props.main ? 'first-cell' : ''} ${column.type === 'status' ? 'status-cell' : ''} ${column.type === 'text' || column.type === 'thread' ? 'text-cell' : ''} ${active ? 'active-cell' : ''} ${editing ? 'editing-cell' : ''} ${props.inRange ? 'range-cell' : ''}`}
+    aria-label={`${props.label}: ${column.type === 'checkbox' ? (value === 'true' ? 'checked' : 'unchecked') : display || 'blank'}${props.codeMode === 'calculated' ? ' (calculated only)' : props.calculated ? ' (sum of child durations)' : column.type === 'thread' ? ' (read-only)' : editing ? ' (editing)' : ''}`}
+    title={props.codeMode === 'calculated' ? 'Calculated only' : props.codeMode === 'override' ? (props.manualValue ? 'Manual override · Delete to restore calculation' : 'Calculated value · Edit to override') : props.calculated ? 'Sum of child durations' : undefined}
+    style={codeStyle}
+    className={`${props.main ? 'first-cell' : ''} ${column.type === 'status' ? 'status-cell' : ''} ${column.type === 'text' || column.type === 'thread' ? 'text-cell' : ''} ${active ? 'active-cell' : ''} ${editing ? 'editing-cell' : ''} ${props.inRange ? 'range-cell' : ''} ${format ? 'code-formatted' : ''}`}
     onFocus={props.onSelect}
     onMouseDown={e => {
       if (e.button !== 0 || editingRef.current || (e.target as HTMLElement).closest('button,input,textarea,select')) return
@@ -107,7 +127,7 @@ export default function GridCell(props: Props) {
           e.preventDefault()
           const editor = e.target
           const { selectionStart, selectionEnd } = editor
-          flushSync(() => setDraft(draft.slice(0, selectionStart) + '\n' + draft.slice(selectionEnd)))
+          flushSync(() => changeDraft(draft.slice(0, selectionStart) + '\n' + draft.slice(selectionEnd)))
           editor.setSelectionRange(selectionStart + 1, selectionStart + 1)
         }
         else if (e.key === 'Enter' || e.key === 'Tab' || e.key === 'Insert' || e.key === 'PageUp') {
@@ -124,7 +144,7 @@ export default function GridCell(props: Props) {
         toggleCheckbox()
         return
       }
-      if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); if (!props.calculated && value !== '' && column.type !== 'thread') props.onCommit(''); return }
+      if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); if (!readOnly && (props.codeMode === 'override' ? props.manualValue : value) && column.type !== 'thread') props.onCommit(''); return }
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Insert', 'PageUp'].includes(e.key)) {
         e.preventDefault()
         props.onNavigate(e.key, e.shiftKey)
@@ -137,16 +157,16 @@ export default function GridCell(props: Props) {
       {props.main && props.depth > 0 && <span className="indent-guides" style={{ width: props.depth * 18 }} aria-hidden="true" />}
       {props.main && (props.hasChildren ? <button tabIndex={-1} className="outline-toggle" aria-label={props.expanded ? 'Collapse child rows' : 'Expand child rows'} aria-expanded={props.expanded} disabled={!props.canToggle} onClick={props.onToggle}>{props.expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}</button> : <span className="outline-spacer" />)}
       {editing ? column.type === 'status'
-        ? <select size={Math.max(2, Math.min(options.length, 8))} ref={el => { editorRef.current = el }} aria-label={`Edit ${props.label}`} value={draft} onChange={e => setDraft(e.target.value)}><option value="" hidden disabled />{value && !options.includes(value) && <option value={value} hidden>{value}</option>}{options.map(option => <option key={option}>{option}</option>)}</select>
+        ? <select size={Math.max(2, Math.min(options.length, 8))} ref={el => { editorRef.current = el }} aria-label={`Edit ${props.label}`} value={draft} onChange={e => changeDraft(e.target.value)}><option value="" hidden disabled />{value && !options.includes(value) && <option value={value} hidden>{value}</option>}{options.map(option => <option key={option}>{option}</option>)}</select>
         : column.type === 'text' ? <div className="text-editor">
           <div className="text-editor-measure" aria-hidden="true">{draft}{'\u200b'}</div>
-          <textarea ref={el => { editorRef.current = el }} rows={1} aria-label={`Edit ${props.label}`} value={draft} onChange={e => setDraft(e.target.value)} />
+          <textarea ref={el => { editorRef.current = el }} rows={1} aria-label={`Edit ${props.label}`} value={draft} onChange={e => changeDraft(e.target.value)} />
         </div>
         : <input ref={el => { editorRef.current = el }} aria-label={`Edit ${props.label}`} type={isDuration ? 'text' : 'date'} value={draft}
             placeholder={isDuration ? '150 or 2:30' : undefined}
             aria-invalid={invalidDuration || undefined}
             aria-description={isDuration ? (invalidDuration ? 'Enter minutes or hours and minutes, for example 150 or 2:30.' : 'Enter minutes or hours:minutes.') : undefined}
-            onChange={e => { setDraft(e.target.value); setInvalidDuration(false) }} />
+            onChange={e => { changeDraft(e.target.value); setInvalidDuration(false) }} />
         : displayedValue}
     </div>
   </td>

@@ -1,3 +1,5 @@
+import type { SheetCode } from './codeRules'
+
 export type ColumnType = 'text' | 'status' | 'checkbox' | 'thread' | 'date' | 'duration'
 export type Column = { id: string; name: string; type: ColumnType; width?: number; listId?: string; sumChildren?: boolean }
 export const columnTypes = [
@@ -12,7 +14,7 @@ export type Row = { id: string; cells: Record<string, string>; parentId: string 
 export function cellValue(row: Row, column: Column) {
   return column.type === 'thread' ? row.posts?.at(-1)?.text ?? '' : row.cells[column.id] ?? ''
 }
-export type Sheet = { id: string; name: string; description: string; icon: string; folderId?: string; mainColumnId: string; columns: Column[]; rows: Row[] }
+export type Sheet = { id: string; name: string; description: string; icon: string; folderId?: string; mainColumnId: string; columns: Column[]; rows: Row[]; code?: SheetCode }
 export type WorkspaceFolder = { id: string; name: string; parentId?: string }
 export type DropdownList = { id: string; name: string; options: string[] }
 export type WorkspaceContents = { sheets: Sheet[]; folders?: WorkspaceFolder[]; lists?: DropdownList[] }
