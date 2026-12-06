@@ -6,6 +6,7 @@ import { localRepository, toCSV } from './repository'
 import { WorkspaceConflict } from './serverRepository'
 import GridCell from './GridCell'
 import CodePanel from './CodePanel'
+import RulesTable from './RulesTable'
 import { evaluateCode } from './evaluateCode'
 import type { SheetCode } from './codeRules'
 import DropdownListEditor from './DropdownListEditor'
@@ -93,7 +94,8 @@ export default function App({ server }: { server?: ServerWorkspace }) {
       window.removeEventListener('blur', stop)
     }
   }, [])
-  const matchingSheets = item?.kind === 'sheet' ? workspace.sheets.filter(s => s.id === item.id) : []
+  const isRulesView = item?.kind === 'rules'
+  const matchingSheets = item?.kind === 'sheet' || isRulesView ? workspace.sheets.filter(s => s.id === item.id) : []
   const selectedSheet = matchingSheets.length === 1 ? matchingSheets[0] : undefined
   const sheet = selectedSheet ?? emptySheet
   const durationTotals = useMemo(() => new Map(sheet.columns
@@ -112,7 +114,7 @@ export default function App({ server }: { server?: ServerWorkspace }) {
   const routeError = route.kind === 'invalid' ? 'Page not found.'
     : route.kind !== 'workspace' ? ''
     : !workspaceExists ? 'Workspace not found.'
-    : item?.kind === 'sheet' && !selectedSheet ? 'Sheet not found.'
+    : (item?.kind === 'sheet' || isRulesView) && !selectedSheet ? 'Sheet not found.'
     : item?.kind === 'list' && !openedList ? 'Dropdown list not found.'
     : ''
   const optionsFor = (column: Column) => lists.find(list => list.id === column.listId)?.options ?? []
@@ -688,7 +690,7 @@ export default function App({ server }: { server?: ServerWorkspace }) {
     </aside>
     <main>
       <header className="topbar"><div>{!sidebar && <button aria-label="Open sidebar" onClick={() => setSidebar(true)}><LayoutGrid size={17} />{workspaceName}</button>}{selectedSheet && <><Table2 size={14} /><span>{sheet.name}</span></>}</div><span className="save-state"><span className={error ? 'error-dot' : 'online-dot'} />{error ? 'Check save status' : saved ? 'All changes saved' : 'Saving…'}</span></header>
-      <div className="sheet-layout">
+      <div className={`sheet-layout${panel === 'code' ? ' code-open' : ''}`}>
       <div className="page" key={path}>
         {saveError}
         {openedList ? <DropdownListEditor key={openedList.id} list={openedList} returnToColumn={listReturnsToSheet && Boolean(listOrigin?.fromColumn)} returnToSheet={listReturnsToSheet}
@@ -698,12 +700,13 @@ export default function App({ server }: { server?: ServerWorkspace }) {
             if (change.options && statusColumn?.listId === openedList.id && !change.options.includes(filter)) setFilter('')
             setWorkspace(w => ({ ...w, lists: w.lists?.map(list => list.id === openedList.id ? { ...list, ...change } : list) }))
           }}
-        /> : selectedSheet ? <>
+        /> : selectedSheet && isRulesView ? <RulesTable sheet={sheet} back={() => switchSheet(sheet.id)} setEnabled={(id, enabled) => update(current => {
+          const settings = current.code ?? emptyCode
+          return { ...current, code: { ...settings, blocks: settings.blocks.map(block => block.id === id ? { ...block, enabled } : block) } }
+        })} /> : selectedSheet ? <>
         <div className="page-heading"><Table2 size={17} /><input aria-label="Sheet name" className="sheet-title" value={sheet.name} maxLength={80} onChange={e => update(s => ({ ...s, name: e.target.value }))} /><input className="description" aria-label="Sheet description" placeholder="Sheet description" value={sheet.description} onChange={e => update(s => ({ ...s, description: e.target.value }))} /><button className="icon-button" aria-label="Sheet options" onClick={() => setPanel(panel === 'menu' ? null : 'menu')}><MoreHorizontal size={19} /></button></div>
-        <div className="toolbar"><div className="toolbar-left"><button className="tool" aria-label="Indent row" title="Indent under the previous sibling (Ctrl+])" disabled={!hierarchyEditable || !targetId || !previousSibling(sheet.rows, targetId)} onClick={() => indent('in')}><IndentIncrease size={15} />Indent</button><button className="tool" aria-label="Outdent row" title="Outdent one level (Ctrl+[)" disabled={!hierarchyEditable || !target?.parentId} onClick={() => indent('out')}><IndentDecrease size={15} />Outdent</button><button className={filter ? 'tool active-tool' : 'tool'} onClick={() => setPanel(panel === 'filter' ? null : 'filter')}><ListFilter size={15} />Filter{filter && <span className="filter-dot" />}</button><button className={`tool ${sort ? 'active-tool' : ''}`} onClick={() => setSort(sort === '' ? 'asc' : sort === 'asc' ? 'desc' : '')}>{sort === 'asc' ? <ArrowUp size={15} /> : sort === 'desc' ? <ArrowDown size={15} /> : <ArrowUpDown size={15} />}Sort</button>{selected.size > 0 && <button className="tool danger" onClick={() => { update(s => ({ ...s, rows: deleteRows(s.rows, selected) })); setSelected(new Set()) }}><Trash2 size={14} />Delete {selected.size} {selected.size === 1 ? 'row' : 'rows'}</button>}<button type="button" className={panel === 'code' ? 'tool active-tool' : 'tool'} aria-expanded={panel === 'code'} onClick={() => setPanel(panel === 'code' ? null : 'code')}>Code</button></div><div className="toolbar-right"><label className="search"><Search size={15} /><input id="table-search" placeholder="Search this sheet" value={query} onChange={e => setQuery(e.target.value)} />{query && <button aria-label="Clear search" onClick={() => setQuery('')}><X size={13} /></button>}</label><button className="primary" onClick={addRow}><Plus size={16} />Add row</button></div></div>
+        <div className="toolbar"><div className="toolbar-left"><button className="tool" aria-label="Indent row" title="Indent under the previous sibling (Ctrl+])" disabled={!hierarchyEditable || !targetId || !previousSibling(sheet.rows, targetId)} onClick={() => indent('in')}><IndentIncrease size={15} />Indent</button><button className="tool" aria-label="Outdent row" title="Outdent one level (Ctrl+[)" disabled={!hierarchyEditable || !target?.parentId} onClick={() => indent('out')}><IndentDecrease size={15} />Outdent</button><button className={filter ? 'tool active-tool' : 'tool'} onClick={() => setPanel(panel === 'filter' ? null : 'filter')}><ListFilter size={15} />Filter{filter && <span className="filter-dot" />}</button><button className={`tool ${sort ? 'active-tool' : ''}`} onClick={() => setSort(sort === '' ? 'asc' : sort === 'asc' ? 'desc' : '')}>{sort === 'asc' ? <ArrowUp size={15} /> : sort === 'desc' ? <ArrowDown size={15} /> : <ArrowUpDown size={15} />}Sort</button>{selected.size > 0 && <button className="tool danger" onClick={() => { update(s => ({ ...s, rows: deleteRows(s.rows, selected) })); setSelected(new Set()) }}><Trash2 size={14} />Delete {selected.size} {selected.size === 1 ? 'row' : 'rows'}</button>}<button type="button" className={panel === 'code' ? 'tool active-tool' : 'tool'} aria-expanded={panel === 'code'} onClick={() => setPanel(panel === 'code' ? null : 'code')}>Code</button><button type="button" className="tool" onClick={() => navigateInWorkspace({ kind: 'rules', id: sheet.id })}>Rules</button></div><div className="toolbar-right"><label className="search"><Search size={15} /><input id="table-search" placeholder="Search this sheet" value={query} onChange={e => setQuery(e.target.value)} />{query && <button aria-label="Clear search" onClick={() => setQuery('')}><X size={13} /></button>}</label><button className="primary" onClick={addRow}><Plus size={16} />Add row</button></div></div>
         {panel === 'filter' && <div className="filter-panel"><span>{statusColumn?.name ?? 'Status'}</span><select aria-label="Filter by dropdown value" value={filter} disabled={!statusColumn} onChange={e => setFilter(e.target.value)}><option value="">All</option>{statusColumn && optionsFor(statusColumn).map(option => <option key={option}>{option}</option>)}</select>{!statusColumn && <small>Add a dropdown column to use filters.</small>}<button className="tool" onClick={() => { setFilter(''); setPanel(null) }}>Clear</button></div>}
-        {panel === 'code' && <CodePanel columns={sheet.columns} code={sheet.code ?? emptyCode} errors={code.errors}
-          change={code => update(current => ({ ...current, code }))} close={() => setPanel(null)} />}
         <div className="table-wrap">
           <table style={{ width: 78 + sheet.columns.reduce((total, column) => total + columnWidth(column, sheet.mainColumnId), 0) }}>
             <colgroup>
@@ -872,7 +875,9 @@ export default function App({ server }: { server?: ServerWorkspace }) {
         <nav className="sheet-tabs" aria-label="Sheets">{workspace.sheets.map(s => <button key={s.id} className={`sheet-tab ${s.id === selectedSheet?.id ? 'active' : ''}`} aria-current={s.id === selectedSheet?.id ? 'page' : undefined} onClick={() => switchSheet(s.id)}><Table2 size={14} /><span>{s.name}</span><span className="sheet-tab-count">{s.rows.length}</span></button>)}<button className="sheet-tab-add" title="Add sheet" aria-label="Add sheet" onClick={() => openCreate('sheet', sheet.folderId)}><Plus size={17} /></button></nav>
         </> : <div className="empty"><Table2 size={28} /><h1>{workspaceName}</h1><p>{workspace.sheets.length ? 'Select a sheet from the sidebar.' : 'No sheets yet'}</p><button className="primary" onClick={() => openCreate('sheet')}>Create sheet</button></div>}
       </div>
-      {threadRow && threadLabel && !openedList && <ThreadPanel key={threadRow.id} rowLabel={threadLabel}
+      {selectedSheet && !isRulesView && panel === 'code' && <CodePanel columns={sheet.columns} code={sheet.code ?? emptyCode} errors={code.errors}
+        change={code => update(current => ({ ...current, code }))} close={() => setPanel(null)} />}
+      {threadRow && threadLabel && !openedList && !isRulesView && panel !== 'code' && <ThreadPanel key={threadRow.id} rowLabel={threadLabel}
         posts={threadRow.posts ?? []} composer={threadComposer} onClose={closeThread} onPost={text => postToRow(threadRow.id, text)} />}
       </div>
     </main>

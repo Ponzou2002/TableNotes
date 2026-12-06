@@ -91,6 +91,45 @@ describe('table selection and column order', () => {
 })
 
 describe('sheet code', () => {
+  it('manages enabled rules separately and edits names and results beside a long sheet', () => {
+    const path = '/workspaces/default/sheets/code-playground'
+    const { cell } = setup(path, workspace => {
+      Object.assign(workspace, createCodeDemo())
+      const sheet = workspace.sheets[0]
+      sheet.rows.push(...Array.from({ length: 60 }, (_, index) => ({
+        id: `extra-${index}`, parentId: null, collapsed: false, cells: { title: `Extra ${index}`, minutes: '30' },
+      })))
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Code' }))
+    const code = screen.getByRole('region', { name: 'Sheet code' })
+    expect(code.parentElement?.querySelector('.page .table-wrap')).toBeTruthy()
+    expect(cell('Extra 59')).toBeTruthy()
+    const first = within(code).getAllByRole('article')[0]
+    const name = within(first).getByRole('textbox', { name: 'Rule name' })
+    fireEvent.change(name, { target: { value: 'Child formatting' } })
+    expect(within(first).getByRole('heading', { name: 'Child formatting' })).toBeTruthy()
+    fireEvent.click(within(first).getByRole('button', { name: 'Use automatic name' }))
+    expect(within(first).getByRole('heading', { name: 'Indent level >= 1 → Formatting' })).toBeTruthy()
+    fireEvent.change(name, { target: { value: 'Child formatting' } })
+    fireEvent.change(within(first).getByRole('textbox', { name: 'Comparison value' }), { target: { value: '2' } })
+    expect(cell('Row 2 Task').classList.contains('code-formatted')).toBe(false)
+    fireEvent.change(within(first).getByRole('textbox', { name: 'Comparison value' }), { target: { value: '1' } })
+    expect(cell('Row 2 Task').classList.contains('code-formatted')).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rules' }))
+    expect(window.location.pathname).toBe(`${path}/rules`)
+    const rules = screen.getByRole('table', { name: 'Rules' })
+    const formatting = within(rules).getByRole('checkbox', { name: 'Enable Child formatting' }) as HTMLInputElement
+    expect(formatting.checked).toBe(true)
+    fireEvent.click(formatting)
+    fireEvent.click(within(rules).getByRole('checkbox', { name: /Enable Estimate >= 0/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Back to sheet' }))
+    expect(cell('Row 2 Task').classList.contains('code-formatted')).toBe(false)
+    expect(cell('Row 1 Double estimate: blank').getAttribute('title')).toBeNull()
+    const persisted = parseWorkspace(JSON.parse(JSON.stringify(vi.mocked(localRepository.save).mock.lastCall![0])))
+    expect(persisted.sheets[0].code?.blocks[0]).toMatchObject({ name: 'Child formatting', enabled: false, results: [{ kind: 'format' }, { kind: 'format' }] })
+  })
+
   it('persists edited blocks and zero overrides while recomputing read-only values', () => {
     const { cell, savedRows } = setup('/workspaces/default/sheets/code-playground', workspace => Object.assign(workspace, createCodeDemo()))
     fireEvent.click(screen.getByRole('button', { name: 'Code' }))

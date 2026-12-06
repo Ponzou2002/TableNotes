@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react'
-import { comparisons, formatProperties, palettes, type CodeBlock, type FormatProperty, type Group, type Result, type SheetCode, type ValueInput } from './codeRules'
+import { comparisons, formatProperties, palettes, ruleName, type CodeBlock, type FormatProperty, type Group, type Result, type SheetCode, type ValueInput } from './codeRules'
 import { uid, type Column } from './data'
 import { supportsOutput } from './evaluateCode'
 
@@ -125,11 +125,15 @@ export default function CodePanel({ columns, code, errors, change, close }: {
       {code.blocks.map((block, index) => {
         const update = (next: CodeBlock) => saveBlocks(code.blocks.map(item => item.id === next.id ? next : item))
         return <article key={block.id} className="code-block">
-          <header><h3>Rule {index + 1}</h3><div className="code-controls">
+          <header><h3>{ruleName(block, columns)}{block.enabled === false && <small className="code-disabled">Disabled</small>}</h3><div className="code-controls code-block-actions">
             <button type="button" className="tool" aria-label={`Move rule ${index + 1} up`} disabled={index === 0} onClick={() => move(index, -1)}><ArrowUp size={15} /></button>
             <button type="button" className="tool" aria-label={`Move rule ${index + 1} down`} disabled={index === code.blocks.length - 1} onClick={() => move(index, 1)}><ArrowDown size={15} /></button>
             <button type="button" className="tool" aria-label={`Delete rule ${index + 1}`} onClick={() => saveBlocks(code.blocks.filter(item => item.id !== block.id))}><Trash2 size={15} /></button>
           </div></header>
+          <div className="code-controls">
+            <label className="code-grow">Rule name<input maxLength={120} value={block.name ?? ''} placeholder={ruleName({ ...block, name: undefined }, columns)} onChange={event => update({ ...block, name: event.target.value || undefined })} /></label>
+            <button type="button" className="tool" disabled={!block.name} onClick={() => update({ ...block, name: undefined })}>Use automatic name</button>
+          </div>
           <ConditionGroup group={block.condition} columns={columns} change={condition => update({ ...block, condition })} />
           {block.results.map(result => {
             const replace = (next: Result) => update({ ...block, results: block.results.map(item => item.id === next.id ? next : item) })

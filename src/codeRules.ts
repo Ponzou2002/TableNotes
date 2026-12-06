@@ -10,8 +10,20 @@ export type OutputMode = 'calculated' | 'override'
 export type Result =
   | { id: string; kind: 'format'; columnId: string | null; property: FormatProperty; value: string }
   | { id: string; kind: 'value'; columnId: string; then: ValueInput; otherwise?: ValueInput }
-export type CodeBlock = { id: string; condition: Group; results: Result[] }
+export type CodeBlock = { id: string; condition: Group; results: Result[]; name?: string; enabled?: boolean }
 export type SheetCode = { blocks: CodeBlock[]; outputModes: Record<string, OutputMode> }
+
+export function ruleName(block: CodeBlock, columns: { id: string; name: string }[]): string {
+  function describe(group: Group): string {
+    return group.conditions.map(condition => {
+      if (condition.kind === 'group') return `(${describe(condition)})`
+      const field = condition.columnId === null ? 'Indent level' : columns.find(column => column.id === condition.columnId)?.name ?? 'Missing column'
+      return condition.operator === 'is blank' ? `${field} is blank` : `${field} ${condition.operator} ${condition.value || 'Empty'}`
+    }).join(` ${group.join} `) || 'Always'
+  }
+  const kinds = [block.results.some(result => result.kind === 'format') && 'Formatting', block.results.some(result => result.kind === 'value') && 'Set value'].filter(Boolean)
+  return block.name?.trim() || `${describe(block.condition)} → ${kinds.join(' + ') || 'No results'}`
+}
 
 export function validCode(value: unknown): value is SheetCode {
   const object = (input: unknown): input is Record<string, unknown> => Boolean(input && typeof input === 'object' && !Array.isArray(input))
@@ -33,7 +45,8 @@ export function validCode(value: unknown): value is SheetCode {
   const inputValue = (input: unknown) => object(input) &&
     (input.kind === 'constant' || input.kind === 'expression') && typeof input.text === 'string'
   return object(value) && object(value.outputModes) && Object.values(value.outputModes).every(mode => mode === 'calculated' || mode === 'override') &&
-    entries(value.blocks, block => group(block.condition) && entries(block.results, result => result.kind === 'format'
+    entries(value.blocks, block => (block.name === undefined || typeof block.name === 'string') &&
+      (block.enabled === undefined || typeof block.enabled === 'boolean') && group(block.condition) && entries(block.results, result => result.kind === 'format'
       ? (result.columnId === null || typeof result.columnId === 'string') && formatProperties.some(property => property === result.property) && typeof result.value === 'string'
       : result.kind === 'value' && typeof result.columnId === 'string' && inputValue(result.then) &&
         (result.otherwise === undefined || inputValue(result.otherwise))))

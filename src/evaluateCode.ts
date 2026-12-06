@@ -36,7 +36,7 @@ export function evaluateCode(sheet: Sheet, baseValue: (row: Sheet['rows'][number
   const styles = new Map<string, Styles>()
   const modes = new Map<string, OutputMode>()
   const errors = new Map<string, Set<string>>()
-  const blocks = sheet.code?.blocks ?? []
+  const blocks = sheet.code?.blocks.filter(block => block.enabled !== false) ?? []
   if (!blocks.length) return { values, styles, modes, errors }
 
   const report = (blockId: string, error: unknown) => {
