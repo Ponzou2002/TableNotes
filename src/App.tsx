@@ -64,6 +64,8 @@ export default function App({ server }: { server?: ServerWorkspace }) {
   const saveColumnButton = useRef<HTMLButtonElement>(null)
   const [editingColumn, setEditingColumn] = useState<string | null>(null)
   const [headerColumn, setHeaderColumn] = useState<string | null>(null)
+  const draggedColumn = useRef<string | null>(null)
+  const [columnDrop, setColumnDrop] = useState<{ id: string; after: boolean } | null>(null)
   const headers = useRef(new Map<string, HTMLTableCellElement>())
   const [sidebar, setSidebar] = useState(true)
   const [error, setError] = useState(initial.error)
@@ -687,10 +689,43 @@ export default function App({ server }: { server?: ServerWorkspace }) {
                 ref={element => { if (element) headers.current.set(c.id, element); else headers.current.delete(c.id) }}
                 tabIndex={headerColumn === c.id || (!rows.length && index === 0) ? 0 : -1}
                 aria-label={`Column: ${c.name}`}
-                className={`column-header ${headerColumn === c.id || activeCell?.endsWith(`:${c.id}`) ? 'active-column' : ''}`}
+                className={`column-header ${headerColumn === c.id || activeCell?.endsWith(`:${c.id}`) ? 'active-column' : ''} ${columnDrop?.id === c.id ? (columnDrop.after ? 'column-drop-after' : 'column-drop-before') : ''}`}
                 onFocus={() => setHeaderColumn(c.id)}
                 onKeyDown={event => navigateHeader(event, c, index)}
+                onDragOver={event => {
+                  if (!draggedColumn.current) return
+                  event.preventDefault()
+                  event.dataTransfer.dropEffect = 'move'
+                  const bounds = event.currentTarget.getBoundingClientRect()
+                  setColumnDrop(draggedColumn.current === c.id ? null : { id: c.id, after: event.clientX >= bounds.left + bounds.width / 2 })
+                }}
+                onDragLeave={event => {
+                  if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setColumnDrop(null)
+                }}
+                onDrop={event => {
+                  const sourceId = draggedColumn.current
+                  if (!sourceId) return
+                  event.preventDefault()
+                  draggedColumn.current = null
+                  setColumnDrop(null)
+                  if (sourceId === c.id) return
+                  const bounds = event.currentTarget.getBoundingClientRect()
+                  const after = event.clientX >= bounds.left + bounds.width / 2
+                  update(current => {
+                    const source = current.columns.find(column => column.id === sourceId)
+                    const columns = current.columns.filter(column => column.id !== sourceId)
+                    const target = columns.findIndex(column => column.id === c.id)
+                    if (!source || target < 0) return current
+                    columns.splice(target + Number(after), 0, source)
+                    return { ...current, columns }
+                  })
+                }}
               >
+                <span className="column-drag" draggable title={`Drag to move ${c.name}`} onDragStart={event => {
+                  draggedColumn.current = c.id
+                  event.dataTransfer.setData('text/plain', c.name)
+                  event.dataTransfer.effectAllowed = 'move'
+                }} onDragEnd={() => { draggedColumn.current = null; setColumnDrop(null) }}>⋮⋮</span>
                 <span className="column-type" aria-hidden="true">{{ text: 'Aa', status: '▾', checkbox: '☑', thread: '▤', date: '▦', duration: '◷' }[c.type]}</span>
                 <button className="column-name" tabIndex={-1} title={`Edit ${c.name} (F2)`} onClick={() => openColumn(c)}>{c.name}</button>
                 <span className="column-resize" role="separator" aria-label={`Resize ${c.name} column`} aria-orientation="vertical" onMouseDown={e => resizeColumn(e, c)} />
