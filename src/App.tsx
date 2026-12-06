@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpDown, Check, CheckCheck, ChevronDown, ChevronRight, Download, Folder, IndentIncrease, IndentDecrease, LayoutGrid, LayoutTemplate, List, ListFilter, MessageCircle, MoreHorizontal, PanelLeftClose, Plus, Search, Table2, Trash2, X } from 'lucide-react'
 import { cellValue, columnTypes, createSheet, seed, uid, type Column, type Row, type Sheet, type Workspace, type WorkspaceContents } from './data'
+import { sumChildDurations } from './duration'
 import { localRepository, toCSV } from './repository'
 import { WorkspaceConflict } from './serverRepository'
 import GridCell from './GridCell'
@@ -47,6 +48,7 @@ export default function App({ server }: { server?: ServerWorkspace }) {
   const [treeMenu, setTreeMenu] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState<string | null>(null)
   const [columnType, setColumnType] = useState<Column['type']>('text')
+  const [sumChildren, setSumChildren] = useState(false)
   const [columnListId, setColumnListId] = useState('')
   const [listConfirmed, setListConfirmed] = useState(false)
   const [listOrigin, setListOrigin] = useState<{ path: string; fromColumn: boolean } | null>(null)
@@ -75,6 +77,9 @@ export default function App({ server }: { server?: ServerWorkspace }) {
   const matchingSheets = item?.kind === 'sheet' ? workspace.sheets.filter(s => s.id === item.id) : []
   const selectedSheet = matchingSheets.length === 1 ? matchingSheets[0] : undefined
   const sheet = selectedSheet ?? emptySheet
+  const durationTotals = useMemo(() => new Map(sheet.columns
+    .filter(column => column.type === 'duration' && column.sumChildren)
+    .map(column => [column.id, sumChildDurations(sheet.rows, column.id)])), [sheet.columns, sheet.rows])
   const sheetIsEmpty = sheet.rows.length === 0
   const firstRow = useMemo<Row>(() => ({ id: uid(), parentId: null, collapsed: false, cells: {} }), [workspaceId, sheet.id, sheetIsEmpty])
   const showFirstRow = Boolean(selectedSheet) && sheetIsEmpty && !query && !filter
@@ -275,6 +280,7 @@ export default function App({ server }: { server?: ServerWorkspace }) {
     setEditingColumn(column?.id ?? null)
     setName(column?.name ?? '')
     setColumnType(column?.type ?? 'text')
+    setSumChildren(column?.sumChildren ?? false)
     setOriginalColumnType(null)
     setColumnListId(column?.listId ?? '')
     setListConfirmed(false)
@@ -477,10 +483,10 @@ export default function App({ server }: { server?: ServerWorkspace }) {
       switchSheet(next.id)
     } else if (editingColumn) {
       const listId = columnType === 'status' ? columnListId || undefined : undefined
-      update(s => ({ ...s, columns: s.columns.map(c => c.id === editingColumn ? { ...c, name: title, type: columnType, listId } : c) }))
+      update(s => ({ ...s, columns: s.columns.map(c => c.id === editingColumn ? { ...c, name: title, type: columnType, listId, sumChildren: columnType === 'duration' && sumChildren || undefined } : c) }))
       if (editingColumn === statusColumn?.id && (columnType !== 'status' || listId !== statusColumn.listId)) setFilter('')
     } else {
-      const column = { id: uid(), name: title, type: columnType, listId: columnType === 'status' ? columnListId || undefined : undefined }
+      const column = { id: uid(), name: title, type: columnType, listId: columnType === 'status' ? columnListId || undefined : undefined, sumChildren: columnType === 'duration' && sumChildren || undefined }
       update(s => ({ ...s, columns: [...s.columns, column] }))
     }
     setPanel(null)
@@ -556,7 +562,7 @@ export default function App({ server }: { server?: ServerWorkspace }) {
   }
   const exportCSV = () => {
     const exportRows = showFirstRow ? [] : rows.map(row => ({
-      cells: Object.fromEntries(sheet.columns.map(column => [column.id, cellValue(row, column)])),
+      cells: Object.fromEntries(sheet.columns.map(column => [column.id, durationTotals.get(column.id)?.get(row.id) ?? cellValue(row, column)])),
     }))
     const url = URL.createObjectURL(new Blob([toCSV(sheet.columns, exportRows)], { type: 'text/csv;charset=utf-8' }))
     const link = document.createElement('a')
@@ -714,7 +720,8 @@ export default function App({ server }: { server?: ServerWorkspace }) {
               </td>
               {sheet.columns.map(c => {
                 const key = `${r.id}:${c.id}`
-                return <GridCell key={c.id} column={c} options={c.type === 'status' ? optionsFor(c) : undefined} value={cellValue(r, c)} label={`Row ${index + 1} ${c.name}`}
+                const total = durationTotals.get(c.id)?.get(r.id)
+                return <GridCell key={c.id} column={c} options={c.type === 'status' ? optionsFor(c) : undefined} value={total ?? cellValue(r, c)} calculated={total !== undefined} label={`Row ${index + 1} ${c.name}`}
                   active={!headerColumn && activeCell === key} autoEdit={newCell === key}
                   entry={!activeCell && index === 0 && c.id === sheet.columns[0].id}
                   autoFocus={showFirstRow && !activeCell && !headerColumn && index === 0 && c.id === sheet.columns[0].id}
@@ -796,6 +803,9 @@ export default function App({ server }: { server?: ServerWorkspace }) {
               {editableTypes.map(type => <option key={type.value} value={type.value}>{type.label}</option>)}
             </select>}
           </div>}
+          {panel === 'column' && columnType === 'duration' && <label>
+            <span><input type="checkbox" checked={sumChildren} onChange={event => setSumChildren(event.target.checked)} /> Sum child durations</span>
+          </label>}
           {panel === 'column' && columnType === 'status' && <>
             <label>List source<select ref={columnListInput} value={columnListId} onChange={event => {
               setColumnListId(event.target.value)

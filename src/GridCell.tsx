@@ -5,6 +5,7 @@ import type { Column } from './data'
 import { formatDuration, parseDuration } from './duration'
 
 type Props = {
+  calculated?: boolean
   column: Column; value: string; label: string; active: boolean; entry: boolean; autoEdit?: boolean; autoFocus?: boolean
   options?: string[]
   main: boolean; depth: number; hasChildren: boolean; expanded: boolean; canToggle: boolean
@@ -18,7 +19,7 @@ export default function GridCell(props: Props) {
   const options = props.options ?? []
   const isDuration = column.type === 'duration'
   const display = isDuration ? formatDuration(value) : value
-  const canType = column.type === 'text' || isDuration
+  const canType = !props.calculated && (column.type === 'text' || isDuration)
   const [editing, setEditing] = useState(false)
   const [invalidDuration, setInvalidDuration] = useState(false)
   const [draft, setDraft] = useState(value)
@@ -65,7 +66,8 @@ export default function GridCell(props: Props) {
     ? (value ? <span className={`status status-${options.indexOf(value)}`}><span />{value}</span> : null)
     : <span className="cell-value">{display}</span>
   return <td ref={cellRef} tabIndex={active || props.entry ? 0 : -1}
-    aria-label={`${props.label}: ${column.type === 'checkbox' ? (value === 'true' ? 'checked' : 'unchecked') : display || 'blank'}${column.type === 'thread' ? ' (read-only)' : editing ? ' (editing)' : ''}`}
+    aria-label={`${props.label}: ${column.type === 'checkbox' ? (value === 'true' ? 'checked' : 'unchecked') : display || 'blank'}${props.calculated ? ' (sum of child durations)' : column.type === 'thread' ? ' (read-only)' : editing ? ' (editing)' : ''}`}
+    title={props.calculated ? 'Sum of child durations' : undefined}
     className={`${props.main ? 'first-cell' : ''} ${column.type === 'status' ? 'status-cell' : ''} ${column.type === 'text' || column.type === 'thread' ? 'text-cell' : ''} ${active ? 'active-cell' : ''} ${editing ? 'editing-cell' : ''}`}
     onFocus={props.onSelect}
     onClick={e => { if (!editingRef.current && !(e.target as HTMLElement).closest('button,input,textarea')) { props.onSelect(); cellRef.current?.focus() } }}
@@ -107,7 +109,7 @@ export default function GridCell(props: Props) {
         toggleCheckbox()
         return
       }
-      if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); if (value !== '' && column.type !== 'thread') props.onCommit(''); return }
+      if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); if (!props.calculated && value !== '' && column.type !== 'thread') props.onCommit(''); return }
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', 'Tab', 'Insert', 'PageUp'].includes(e.key)) {
         e.preventDefault()
         props.onNavigate(e.key, e.shiftKey)

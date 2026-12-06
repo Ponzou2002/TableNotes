@@ -1,5 +1,5 @@
 export type ColumnType = 'text' | 'status' | 'checkbox' | 'thread' | 'date' | 'duration'
-export type Column = { id: string; name: string; type: ColumnType; width?: number; listId?: string }
+export type Column = { id: string; name: string; type: ColumnType; width?: number; listId?: string; sumChildren?: boolean }
 export const columnTypes = [
   { value: 'text', label: 'Text' },
   { value: 'status', label: 'Dropdown list' },
