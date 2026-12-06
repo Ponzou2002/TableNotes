@@ -179,14 +179,19 @@ tr.row-drop-after>td{box-shadow:inset 0 -2px var(--accent)}
 .code-controls input[type=color]{height:26px;padding:1px 3px}
 .code-grow{flex:1 1 200px}
 .code-result>.tool{justify-self:start}
+.code-format-editor,.code-color{display:grid;gap:8px}
+.code-color{padding-block:5px;border-bottom:1px solid var(--border)}
+.code-swatches{display:flex;flex-wrap:wrap;gap:7px}
+.code-swatch{width:20px;height:20px;border-radius:50%;border:1px solid var(--border-strong)}
+.code-swatch:hover,.code-swatch:focus-visible{outline:1px solid var(--accent);outline-offset:2px}
 .code-check{display:flex;align-items:center;gap:5px}
 .code-notebook small{color:var(--text-secondary)}
 .code-errors{margin:0;padding:6px 6px 6px 24px;border:1px solid var(--danger-border);border-radius:3px;color:var(--danger)}
-td.code-formatted[style*="--code-bg:"]:not(.active-cell):not(.range-cell){background:var(--code-bg)}
+td.code-bg:not(.active-cell):not(.range-cell){background:var(--code-bg)}
 td.code-formatted .cell-content{height:auto;min-height:calc(var(--sheet-row-height) - 1px)}
-td.code-formatted[style*="--code-fg:"] .cell-content :is(.cell-value,.text-editor,.status,input,textarea,select){color:var(--code-fg)}
-td.code-formatted[style*="--code-size:"] .cell-content :is(.cell-value,.text-editor,.status,input,textarea,select){font-size:var(--code-size);line-height:max(16px,calc(var(--code-size) * 1.2))}
-td.code-formatted[style*="--code-size:"] .text-editor-measure{line-height:max(16px,calc(var(--code-size) * 1.2))}
-td.code-formatted[style*="--code-bold:"] .cell-content :is(.cell-value,.text-editor,.status,input,textarea,select){font-weight:var(--code-bold)}
-td.code-formatted[style*="--code-italic:"] .cell-content :is(.cell-value,.text-editor,.status,input,textarea,select){font-style:var(--code-italic)}
-td.code-formatted[style*="--code-decoration:"] .cell-content :is(.cell-value,.status,input,textarea,select){text-decoration:var(--code-decoration)}
+td.code-fg .cell-content :is(.cell-value,.text-editor,.status,input,textarea,select){color:var(--code-fg)}
+td.code-size .cell-content :is(.cell-value,.text-editor,.status,input,textarea,select){font-size:var(--code-size);line-height:max(16px,calc(var(--code-size) * 1.2))}
+td.code-size .text-editor-measure{line-height:max(16px,calc(var(--code-size) * 1.2))}
+td.code-bold .cell-content :is(.cell-value,.text-editor,.status,input,textarea,select){font-weight:var(--code-bold)}
+td.code-italic .cell-content :is(.cell-value,.text-editor,.status,input,textarea,select){font-style:var(--code-italic)}
+td.code-decoration .cell-content :is(.cell-value,.status,input,textarea,select){text-decoration:var(--code-decoration)}

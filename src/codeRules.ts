@@ -10,8 +10,36 @@ export type OutputMode = 'calculated' | 'override'
 export type Result =
   | { id: string; kind: 'format'; columnId: string | null; property: FormatProperty; value: string }
   | { id: string; kind: 'value'; columnId: string; then: ValueInput; otherwise?: ValueInput }
-export type CodeBlock = { id: string; condition: Group; results: Result[]; name?: string; enabled?: boolean; collapsed?: boolean }
+export type CodeBlock = { id: string; condition: Group; results: Result[]; formatTarget?: string | null; name?: string; enabled?: boolean; collapsed?: boolean }
 export type SheetCode = { blocks: CodeBlock[]; outputModes: Record<string, OutputMode> }
+
+// Adjacent styles on the same target share one Format editor. Keep the original
+// order when a legacy rule changes target or assigns a value.
+export function normalizeCode(code: SheetCode): SheetCode {
+  const ids = new Set(code.blocks.map(block => block.id))
+  let changed = false
+  const blocks = code.blocks.flatMap(block => {
+    const groups: Result[][] = []
+    for (const result of block.results) {
+      const group = groups.at(-1)
+      const previous = group?.[0]
+      if (group && result.kind === 'format' && previous?.kind === 'format' && previous.columnId === result.columnId) group.push(result)
+      else groups.push([result])
+    }
+    if (groups.length < 2) return [block]
+    changed = true
+    let suffix = 1
+    return groups.map((results, index) => {
+      let id = block.id
+      if (index) {
+        do { id = `${block.id}~${suffix++}` } while (ids.has(id))
+        ids.add(id)
+      }
+      return { ...block, id, results }
+    })
+  })
+  return changed ? { ...code, blocks } : code
+}
 
 export function ruleName(block: CodeBlock, columns: { id: string; name: string }[]): string {
   if (block.name?.trim()) return block.name.trim()
@@ -55,6 +83,7 @@ export function validCode(value: unknown): value is SheetCode {
   return object(value) && object(value.outputModes) && Object.values(value.outputModes).every(mode => mode === 'calculated' || mode === 'override') &&
     entries(value.blocks, block => (block.name === undefined || typeof block.name === 'string') &&
       (block.enabled === undefined || typeof block.enabled === 'boolean') && (block.collapsed === undefined || typeof block.collapsed === 'boolean') &&
+      (block.formatTarget === undefined || block.formatTarget === null || typeof block.formatTarget === 'string') &&
       group(block.condition) && entries(block.results, result => result.kind === 'format'
       ? (result.columnId === null || typeof result.columnId === 'string') && formatProperties.some(property => property === result.property) && typeof result.value === 'string'
       : result.kind === 'value' && typeof result.columnId === 'string' && inputValue(result.then) &&

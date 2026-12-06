@@ -104,6 +104,7 @@ export function evaluateCode(sheet: Sheet, baseValue: (row: Sheet['rows'][number
           if (conditionRefs) formatting.push({ condition: block.condition, result, value })
           continue
         }
+        if (!result.columnId) throw new Error('Choose an output column.')
         const column = columnFor(result.columnId)
         if (!supportsOutput(column)) throw new Error('Choose an editable output column.')
         modes.set(column.id, sheet.code?.outputModes[column.id] === 'override' ? 'override' : 'calculated')

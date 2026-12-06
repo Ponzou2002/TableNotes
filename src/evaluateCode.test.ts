@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 import { createCodeDemo } from './codeDemo'
 import { cellValue } from './data'
 import { evaluateCode } from './evaluateCode'
+import { normalizeCode } from './codeRules'
 
 it('combines grouped conditions and styles, and uses calculated Duration in another rule', () => {
   const sheet = createCodeDemo().sheets[0]
@@ -31,4 +32,24 @@ it('reports syntax, arithmetic, and circular dependencies on their rule blocks',
   const result = evaluateCode(sheet, cellValue)
   expect([...result.errors.get('double') ?? []].join()).toMatch(/Circular reference.*Double estimate/)
   expect([...result.errors.get('with-buffer') ?? []].join()).toMatch(/Circular reference.*With buffer/)
+})
+
+it('splits a mixed legacy rule in place without changing results, scopes, or precedence', () => {
+  const sheet = createCodeDemo().sheets[0]
+  const original = sheet.code!
+  const block = original.blocks[0]
+  block.results.push(
+    { id: 'legacy-value', kind: 'value', columnId: 'double', then: { kind: 'constant', text: '120' }, otherwise: { kind: 'constant', text: '15' } },
+    { id: 'legacy-column-color', kind: 'format', columnId: 'category', property: 'backgroundColor', value: '#ABCDEF' },
+    { id: 'legacy-row-color', kind: 'format', columnId: null, property: 'backgroundColor', value: '#101010' },
+  )
+  const before = evaluateCode(sheet, cellValue)
+  const migrated = normalizeCode(original)
+  expect(migrated.blocks.slice(0, 4).flatMap(rule => rule.results)).toEqual(block.results)
+  expect(migrated.blocks.slice(0, 4).map(rule => rule.results.length)).toEqual([2, 1, 1, 1])
+  expect(normalizeCode(migrated)).toBe(migrated)
+  const after = evaluateCode({ ...sheet, code: migrated }, cellValue)
+  expect(after.values).toEqual(before.values)
+  expect(after.styles).toEqual(before.styles)
+  expect(after.modes).toEqual(before.modes)
 })

@@ -8,7 +8,7 @@ import GridCell from './GridCell'
 import CodePanel from './CodePanel'
 import RulesTable from './RulesTable'
 import { evaluateCode } from './evaluateCode'
-import type { SheetCode } from './codeRules'
+import { normalizeCode, type SheetCode } from './codeRules'
 import DropdownListEditor from './DropdownListEditor'
 import ThreadPanel from './ThreadPanel'
 import { parsePath, workspacePath, type ItemRoute } from './routing'
@@ -16,6 +16,19 @@ import { changeIndent, deleteRows, moveSibling, previousSibling, visibleRows } f
 
 const emptySheet: Sheet = { id: '', name: '', description: '', icon: 'table', mainColumnId: '', columns: [], rows: [] }
 const emptyCode: SheetCode = { blocks: [], outputModes: {} }
+function normalizeWorkspaceCode(workspace: Workspace): Workspace {
+  let changed = false
+  const normalizeSheets = (sheets: Sheet[]) => sheets.map(sheet => {
+    if (!sheet.code) return sheet
+    const code = normalizeCode(sheet.code)
+    if (code === sheet.code) return sheet
+    changed = true
+    return { ...sheet, code }
+  })
+  const sheets = normalizeSheets(workspace.sheets)
+  const workspaces = workspace.workspaces?.map(item => ({ ...item, sheets: normalizeSheets(item.sheets) }))
+  return changed ? { ...workspace, sheets, workspaces } : workspace
+}
 const defaultWorkspaceName = 'My Workspace'
 const sheetDragType = 'application/x-table-note-sheet'
 const MIN_COLUMN_WIDTH = 80
@@ -23,7 +36,7 @@ const columnWidth = (column: Column, mainColumnId: string) => column.width ?? (c
 const serverSaveError = 'Could not save to the server.'
 type ServerWorkspace = { workspace: Workspace; save(workspace: Workspace): Promise<void> }
 export default function App({ server }: { server?: ServerWorkspace }) {
-  const [initial] = useState(() => { try { return { workspace: server?.workspace ?? localRepository.load(), error: '' } } catch { return { workspace: seed(), error: 'Could not load saved data. Autosave is paused to protect your data.' } } })
+  const [initial] = useState(() => { try { return { workspace: normalizeWorkspaceCode(server?.workspace ?? localRepository.load()), error: '' } } catch { return { workspace: seed(), error: 'Could not load saved data. Autosave is paused to protect your data.' } } })
   const [savedWorkspace, setDocument] = useState<Workspace>(initial.workspace)
   const [path, setPath] = useState(() => window.location.pathname)
   const route = parsePath(path)

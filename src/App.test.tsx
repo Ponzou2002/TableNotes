@@ -145,7 +145,26 @@ describe('sheet code', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Code' }))
     const panel = screen.getByRole('region', { name: 'Sheet code' })
     fireEvent.click(within(panel).getByRole('button', { name: 'Add block' }))
-    expect(within(panel).getByRole('button', { name: 'Disable rule 6' }).getAttribute('aria-description')).toBe('Not runnable: add a result')
+    expect(within(panel).getByRole('button', { name: 'Disable rule 6' }).getAttribute('aria-description')).toBe('Not runnable: choose a format setting')
+    const draft = within(panel).getAllByRole('article')[5]
+    expect(within(draft).getByRole('group', { name: 'Result' })).toBeTruthy()
+    expect(within(draft).queryByRole('button', { name: 'Add formatting' })).toBeNull()
+    fireEvent.change(within(draft).getByRole('combobox', { name: 'Result type' }), { target: { value: 'value' } })
+    expect(within(draft).getByRole('checkbox', { name: 'Use ELSE value' })).toBeTruthy()
+    fireEvent.change(within(draft).getByRole('combobox', { name: 'Result type' }), { target: { value: 'format' } })
+    fireEvent.click(within(draft).getByRole('checkbox', { name: 'Background color' }))
+    const accent = 'Background color: Accent'
+    document.documentElement.style.setProperty('--accent', '#00E5FF')
+    try {
+      expect(within(within(draft).getByRole('group', { name: 'Background color palette' })).getAllByRole('button')).toHaveLength(6)
+      fireEvent.click(within(draft).getByRole('button', { name: accent }))
+      const color = within(draft).getByRole('textbox', { name: 'Background color (RGB hex)' }) as HTMLInputElement
+      expect(color.value).toBe('#00E5FF')
+      fireEvent.change(color, { target: { value: '#BBEEFF' } })
+      fireEvent.change(within(draft).getByRole('combobox', { name: 'Bold' }), { target: { value: 'true' } })
+      expect(cell('Row 1 Task').style.getPropertyValue('--code-bg')).toBe('#BBEEFF')
+      expect(cell('Row 1 Task').style.getPropertyValue('--code-bold')).toBe('700')
+    } finally { document.documentElement.style.removeProperty('--accent') }
     fireEvent.click(within(panel).getByRole('button', { name: 'Move rule 6 up' }))
     expect(within(panel).getAllByRole('article')).toHaveLength(6)
     expect(cell('Row 1 Double estimate: 2h 0m').getAttribute('title')).toBe('Calculated only')

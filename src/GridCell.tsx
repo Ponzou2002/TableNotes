@@ -37,6 +37,7 @@ export default function GridCell(props: Props) {
     '--code-bold': format.bold === undefined ? undefined : format.bold === 'true' ? '700' : '400',
     '--code-decoration': decoration,
   } as CSSProperties | undefined
+  const codeClasses = codeStyle ? Object.entries(codeStyle).flatMap(([name, value]) => value === undefined ? [] : [name.slice(2)]).join(' ') : ''
   const canType = !readOnly && (column.type === 'text' || isDuration)
   const [editing, setEditing] = useState(false)
   const [invalidDuration, setInvalidDuration] = useState(false)
@@ -97,7 +98,7 @@ export default function GridCell(props: Props) {
     aria-label={`${props.label}: ${column.type === 'checkbox' ? (value === 'true' ? 'checked' : 'unchecked') : display || 'blank'}${props.codeMode === 'calculated' ? ' (calculated only)' : props.calculated ? ' (sum of child durations)' : column.type === 'thread' ? ' (read-only)' : editing ? ' (editing)' : ''}`}
     title={props.codeMode === 'calculated' ? 'Calculated only' : props.codeMode === 'override' ? (props.manualValue ? 'Manual override · Delete to restore calculation' : 'Calculated value · Edit to override') : props.calculated ? 'Sum of child durations' : undefined}
     style={codeStyle}
-    className={`${props.main ? 'first-cell' : ''} ${column.type === 'status' ? 'status-cell' : ''} ${column.type === 'text' || column.type === 'thread' ? 'text-cell' : ''} ${active ? 'active-cell' : ''} ${editing ? 'editing-cell' : ''} ${props.inRange ? 'range-cell' : ''} ${format ? 'code-formatted' : ''}`}
+    className={`${props.main ? 'first-cell' : ''} ${column.type === 'status' ? 'status-cell' : ''} ${column.type === 'text' || column.type === 'thread' ? 'text-cell' : ''} ${active ? 'active-cell' : ''} ${editing ? 'editing-cell' : ''} ${props.inRange ? 'range-cell' : ''} ${format ? 'code-formatted' : ''} ${codeClasses}`}
     onFocus={props.onSelect}
     onMouseDown={e => {
       if (e.button !== 0 || editingRef.current || (e.target as HTMLElement).closest('button,input,textarea,select')) return
