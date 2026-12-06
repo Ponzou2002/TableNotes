@@ -9,8 +9,10 @@
 
 /* The main column owns the row outline; keep its controls within the dense row. */
 .outline-toggle,.outline-spacer{flex:0 0 18px;width:18px;height:23px;display:inline-flex;align-items:center;justify-content:center;color:var(--text-secondary);padding:0}
-.outline-toggle:hover{background:var(--hover);color:var(--text-primary)}
-.indent-bands{position:absolute;inset-block:2px;left:0;pointer-events:none;background:repeating-linear-gradient(to right,color-mix(in srgb,var(--accent) 24%,transparent) 0 15px,transparent 15px 18px)}
+.outline-toggle{position:relative}
+.outline-toggle:hover{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--text-primary)}
+.indent-bands{--indent-fill:color-mix(in srgb,var(--accent) 24%,transparent);position:absolute;inset-block:0;left:0;pointer-events:none;background:repeating-linear-gradient(to right,var(--indent-fill) 0 15px,transparent 15px 18px)}
+.indent-bands::after{content:"";position:absolute;inset-block:0;left:100%;width:25px;background:var(--indent-fill)}
 .first-cell:has(.outline-toggle) input{font-weight:600;color:var(--text-primary)}
 button:disabled{opacity:.35;cursor:default}
 button:disabled:hover{background:none;color:inherit}
