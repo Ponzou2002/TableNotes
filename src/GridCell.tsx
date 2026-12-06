@@ -10,6 +10,7 @@ type Props = {
   onRangeStart?(extend: boolean): void
   onRangeEnter?(): void
   onRangeClear?(): void
+  rowDrag?: { onDragStart(event: React.DragEvent): void; onDragEnd(): void; title: string }
   column: Column; value: string; label: string; active: boolean; entry: boolean; autoEdit?: boolean; autoFocus?: boolean
   options?: string[]
   main: boolean; depth: number; hasChildren: boolean; expanded: boolean; canToggle: boolean
@@ -80,7 +81,7 @@ export default function GridCell(props: Props) {
     className={`${props.main ? 'first-cell' : ''} ${column.type === 'status' ? 'status-cell' : ''} ${column.type === 'text' || column.type === 'thread' ? 'text-cell' : ''} ${active ? 'active-cell' : ''} ${editing ? 'editing-cell' : ''} ${props.inRange ? 'range-cell' : ''}`}
     onFocus={props.onSelect}
     onMouseDown={e => {
-      if (e.button !== 0 || editingRef.current || (e.target as HTMLElement).closest('button,input,textarea,select')) return
+      if (e.button !== 0 || editingRef.current || (e.target as HTMLElement).closest('button,input,textarea,select,[draggable=true]')) return
       props.onRangeStart?.(e.shiftKey)
     }}
     onMouseEnter={e => { if (e.buttons & 1) props.onRangeEnter?.() }}
@@ -135,7 +136,8 @@ export default function GridCell(props: Props) {
     }}>
     <div className="cell-content" style={props.main ? { paddingLeft: props.depth * 18 } : undefined}>
       {props.main && props.depth > 0 && <span className="indent-guides" style={{ width: props.depth * 18 }} aria-hidden="true" />}
-      {props.main && (props.hasChildren ? <button tabIndex={-1} className="outline-toggle" aria-label={props.expanded ? 'Collapse child rows' : 'Expand child rows'} aria-expanded={props.expanded} disabled={!props.canToggle} onClick={props.onToggle}>{props.expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}</button> : <span className="outline-spacer" />)}
+      {props.rowDrag && (props.depth > 0 || !props.hasChildren) && <span className="row-drag" draggable {...props.rowDrag} />}
+      {props.main && (props.hasChildren ? <button tabIndex={-1} className="outline-toggle" aria-label={props.expanded ? 'Collapse child rows' : 'Expand child rows'} aria-expanded={props.expanded} disabled={!props.canToggle} onClick={props.onToggle} draggable={Boolean(props.rowDrag && props.depth === 0)} {...(props.depth === 0 ? props.rowDrag : undefined)}>{props.expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}</button> : <span className="outline-spacer" />)}
       {editing ? column.type === 'status'
         ? <select size={Math.max(2, Math.min(options.length, 8))} ref={el => { editorRef.current = el }} aria-label={`Edit ${props.label}`} value={draft} onChange={e => setDraft(e.target.value)}><option value="" hidden disabled />{value && !options.includes(value) && <option value={value} hidden>{value}</option>}{options.map(option => <option key={option}>{option}</option>)}</select>
         : column.type === 'text' ? <div className="text-editor">

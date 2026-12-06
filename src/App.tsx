@@ -8,7 +8,7 @@ import GridCell from './GridCell'
 import DropdownListEditor from './DropdownListEditor'
 import ThreadPanel from './ThreadPanel'
 import { parsePath, workspacePath, type ItemRoute } from './routing'
-import { changeIndent, deleteRows, previousSibling, visibleRows } from './hierarchy'
+import { changeIndent, deleteRows, moveSibling, previousSibling, visibleRows } from './hierarchy'
 
 const emptySheet: Sheet = { id: '', name: '', description: '', icon: 'table', mainColumnId: '', columns: [], rows: [] }
 const defaultWorkspaceName = 'My Workspace'
@@ -66,6 +66,8 @@ export default function App({ server }: { server?: ServerWorkspace }) {
   const [headerColumn, setHeaderColumn] = useState<string | null>(null)
   const draggedColumn = useRef<string | null>(null)
   const [columnDrop, setColumnDrop] = useState<{ id: string; after: boolean } | null>(null)
+  const draggedRow = useRef<Row | null>(null)
+  const [rowDrop, setRowDrop] = useState<{ id: string; after: boolean } | null>(null)
   const headers = useRef(new Map<string, HTMLTableCellElement>())
   const [sidebar, setSidebar] = useState(true)
   const [error, setError] = useState(initial.error)
@@ -261,6 +263,13 @@ export default function App({ server }: { server?: ServerWorkspace }) {
   const rangeEnd = rangePosition(activeCell)
   const hasRange = !headerColumn && rangeAnchor !== activeCell &&
     Math.min(rangeStart.row, rangeStart.column, rangeEnd.row, rangeEnd.column) >= 0
+  const canReorderRows = !showFirstRow && !query && !filter && !sort
+  let rowDropIndex = rowDrop ? outline.findIndex(({ row }) => row.id === rowDrop.id) : -1
+  if (rowDrop?.after && rowDropIndex >= 0) {
+    const depth = outline[rowDropIndex].depth
+    while (outline[rowDropIndex + 1]?.depth > depth) rowDropIndex++
+  }
+  const stopRowDrag = () => { draggedRow.current = null; setRowDrop(null) }
   const resetItemUI = useCallback(() => {
     stopResizing.current?.()
     setQuery('')
@@ -759,7 +768,30 @@ export default function App({ server }: { server?: ServerWorkspace }) {
               </th>)}
               <th className="add-column"><button aria-label="Add column" onClick={() => openColumn()}><Plus size={16} /></button></th>
             </tr></thead>
-            <tbody>{outline.map(({ row: r, depth, hasChildren }, index) => <tr key={r.id} className={selected.has(r.id) ? 'selected-row' : ''}>
+            <tbody>{outline.map(({ row: r, depth, hasChildren }, index) => <tr key={r.id}
+              className={`${selected.has(r.id) ? 'selected-row' : ''} ${rowDropIndex === index ? (rowDrop?.after ? 'row-drop-after' : 'row-drop-before') : ''}`}
+              onDragOver={event => {
+                const source = draggedRow.current
+                if (!source) return
+                if (!canReorderRows || source.id === r.id || source.parentId !== r.parentId) { setRowDrop(null); return }
+                event.preventDefault()
+                event.dataTransfer.dropEffect = 'move'
+                const bounds = event.currentTarget.getBoundingClientRect()
+                setRowDrop({ id: r.id, after: event.clientY >= bounds.top + bounds.height / 2 })
+              }}
+              onDragLeave={event => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setRowDrop(target => target?.id === r.id ? null : target)
+              }}
+              onDrop={event => {
+                const source = draggedRow.current
+                if (!source) return
+                event.preventDefault()
+                stopRowDrag()
+                if (!canReorderRows || source.id === r.id || source.parentId !== r.parentId) return
+                const bounds = event.currentTarget.getBoundingClientRect()
+                const after = event.clientY >= bounds.top + bounds.height / 2
+                update(current => ({ ...current, rows: moveSibling(current.rows, source.id, r.id, after) }))
+              }}>
               <td className="row-gutter">
                 {!showFirstRow && <button
                   aria-label={`Select row ${index + 1}`}
@@ -802,6 +834,16 @@ export default function App({ server }: { server?: ServerWorkspace }) {
                   entry={!activeCell && index === 0 && c.id === sheet.columns[0].id}
                   autoFocus={showFirstRow && !activeCell && !headerColumn && index === 0 && c.id === sheet.columns[0].id}
                   main={c.id === sheet.mainColumnId} depth={depth} hasChildren={hasChildren}
+                  rowDrag={canReorderRows && c.id === sheet.mainColumnId ? {
+                    title: 'Drag to move row',
+                    onDragStart: event => {
+                      draggedRow.current = r
+                      setRangeAnchor(null)
+                      event.dataTransfer.setData('text/plain', r.id)
+                      event.dataTransfer.effectAllowed = 'move'
+                    },
+                    onDragEnd: stopRowDrag,
+                  } : undefined}
                   expanded={Boolean(query || filter) || !r.collapsed} canToggle={!query && !filter}
                   onSelect={() => { if (newCell !== key) setNewCell(null); setHeaderColumn(null); setActiveCell(key) }}
                   onOpenThread={trigger => openThread(r.id, trigger)}

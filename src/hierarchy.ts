@@ -15,6 +15,23 @@ export function previousSibling(rows: Row[], id: string) {
   const siblings = childrenOf(rows, row.parentId)
   return siblings[siblings.findIndex(r => r.id === id) - 1]
 }
+export function moveSibling(rows: Row[], sourceId: string, targetId: string, after: boolean): Row[] {
+  const source = rows.find(row => row.id === sourceId)
+  const target = rows.find(row => row.id === targetId)
+  if (!source || !target || source === target || source.parentId !== target.parentId) return rows
+
+  const sourceTree = descendantIds(rows, sourceId)
+  sourceTree.add(sourceId)
+  const block = rows.filter(row => sourceTree.has(row.id))
+  const remaining = rows.filter(row => !sourceTree.has(row.id))
+  let index = remaining.findIndex(row => row.id === targetId)
+  if (after) {
+    const targetTree = descendantIds(remaining, targetId)
+    index = remaining.reduce((last, row, i) => targetTree.has(row.id) ? Math.max(last, i) : last, index) + 1
+  }
+  remaining.splice(index, 0, ...block)
+  return remaining
+}
 export function changeIndent(rows: Row[], id: string, direction: 'in' | 'out'): Row[] {
   const row = rows.find(r => r.id === id)
   if (!row) return rows

@@ -72,6 +72,20 @@ describe('table selection and column order', () => {
     expect(sheet.mainColumnId).toBe('title')
     expect(sheet.rows[0].cells).toEqual({ title: 'Parent', notes: 'Keep with parent' })
   })
+
+  it('drags an outline row and its descendants together among siblings', () => {
+    const { cell, savedRows } = setup('/', workspace => {
+      workspace.sheets[0].rows.push({ id: 'grandchild', parentId: 'child', collapsed: false, cells: { title: 'Nested' } })
+    })
+    const source = within(cell('Row 2 Title')).getByTitle('Drag to move row')
+    const target = cell('Last').closest('tr')!
+    vi.spyOn(target, 'getBoundingClientRect').mockReturnValue({ top: 10, height: 20 } as DOMRect)
+    fireEvent.dragStart(source, { dataTransfer: { setData: vi.fn() } })
+    fireEvent(target, new MouseEvent('drop', { bubbles: true, clientY: 25 }))
+    expect(savedRows().map(row => [row.id, row.parentId])).toEqual([
+      ['parent', null], ['last', 'parent'], ['child', 'parent'], ['grandchild', 'child'],
+    ])
+  })
 })
 
 describe('workspace organization', () => {
