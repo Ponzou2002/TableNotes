@@ -223,12 +223,13 @@ export default function App({ server }: { server?: ServerWorkspace }) {
     if (key === 'Insert' || (key === 'Enter' && !backwards && rowIndex === rows.length - 1)) {
       const reference = rows[rowIndex]
       if (!reference) return
+      const above = key === 'Insert' ? rows[rowIndex - 1] : undefined
       const id = uid()
       update(s => {
-        const index = s.rows.findIndex(r => r.id === reference.id)
+        const index = s.rows.findIndex(r => r.id === (above ?? reference).id)
         if (index < 0) return s
         const next = [...s.rows]
-        next.splice(key === 'Insert' ? index : index + 1, 0, { id, parentId: reference.parentId, collapsed: false, cells: Object.fromEntries(s.columns.map(c => [c.id, ''])) })
+        next.splice(key === 'Insert' && !above ? index : index + 1, 0, { id, parentId: (above ?? reference).parentId, collapsed: false, cells: Object.fromEntries(s.columns.map(c => [c.id, ''])) })
         return { ...s, rows: next }
       })
       setQuery(''); setFilter(''); setSort(''); setSelected(new Set())

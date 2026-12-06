@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { flushSync } from 'react-dom'
 import type { Column } from './data'
@@ -41,6 +41,9 @@ export default function GridCell(props: Props) {
       if (editor instanceof HTMLTextAreaElement || (isDuration && editor instanceof HTMLInputElement)) editor.setSelectionRange(editor.value.length, editor.value.length)
     }
   }, [editing])
+  useLayoutEffect(() => {
+    if (editingRef.current && active && document.activeElement === document.body) editorRef.current?.focus()
+  }, [active, props.depth])
   const begin = (initialValue = display) => {
     if (!canEdit || editingRef.current) return
     props.onRangeClear?.()
@@ -97,6 +100,7 @@ export default function GridCell(props: Props) {
         else begin()
         return
       }
+      if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && (e.key === '[' || e.key === ']')) { e.preventDefault(); props.onIndent(e.key === ']' ? 'in' : 'out'); return }
       if (editingRef.current) {
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false) }
         else if (e.key === 'Enter' && e.altKey && e.target instanceof HTMLTextAreaElement) {
@@ -113,7 +117,6 @@ export default function GridCell(props: Props) {
         }
         return
       }
-      if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && (e.key === '[' || e.key === ']')) { e.preventDefault(); props.onIndent(e.key === ']' ? 'in' : 'out'); return }
       if (e.ctrlKey || e.altKey || e.metaKey) return
       if (e.key === 'Escape') props.onRangeClear?.()
       if (column.type === 'checkbox' && e.key === ' ') {

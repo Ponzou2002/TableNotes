@@ -328,13 +328,26 @@ describe('row keyboard operations', () => {
     fireEvent.keyDown(editor, { key: 'Tab' })
     expect(savedRows().map(r => [r.cells.title, r.parentId])).toEqual([['Parent', null], ['Child', 'parent'], ['Last', 'parent'], ['New', 'parent']])
   })
-  it('inserts an editable sibling above the selected row without changing existing relationships', () => {
+  it('matches the previous visible row when inserting at a hierarchy boundary', () => {
     const { cell, savedRows } = setup()
     fireEvent.click(cell('Child'))
     fireEvent.keyDown(cell('Child'), { key: 'Insert' })
-    const editor = within(screen.getByRole('row', { name: /Row 2/ })).getByRole('textbox')
+    const editor = within(screen.getByRole('row', { name: /Row 4/ })).getByRole('textbox')
     expect(document.activeElement).toBe(editor)
-    expect(savedRows().map(r => [r.cells.title, r.parentId])).toEqual([['Parent', null], ['', 'parent'], ['Child', 'parent'], ['Last', 'parent']])
+    expect(savedRows().map(r => [r.cells.title, r.parentId])).toEqual([['Parent', null], ['', null], ['Child', 'parent'], ['Last', 'parent']])
+  })
+  it('changes hierarchy while preserving an unfinished cell edit', () => {
+    const { cell, savedRows } = setup()
+    fireEvent.click(cell('Last'))
+    fireEvent.keyDown(cell('Last'), { key: 'F2' })
+    const editor = screen.getByRole('textbox', { name: 'Edit Row 3 Title' }) as HTMLTextAreaElement
+    fireEvent.change(editor, { target: { value: 'In progress' } })
+    fireEvent.keyDown(editor, { key: ']', ctrlKey: true })
+    expect(savedRows().find(row => row.id === 'last')).toMatchObject({ parentId: 'child', cells: { title: 'Last' } })
+    expect(editor.value).toBe('In progress')
+    fireEvent.keyDown(editor, { key: '[', ctrlKey: true })
+    fireEvent.keyDown(editor, { key: 'Tab' })
+    expect(savedRows().find(row => row.id === 'last')).toMatchObject({ parentId: 'parent', cells: { title: 'In progress' } })
   })
 })
 
