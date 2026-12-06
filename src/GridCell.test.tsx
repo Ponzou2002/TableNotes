@@ -137,13 +137,13 @@ describe('cell selection and editing', () => {
 describe('duration cells', () => {
   it.each([
     ['150', '150'], ['１５０', '150'], ['1:45', '105'],
-    ['１：４５', '105'], ['1：４５', '105'],
+    ['１：４５', '105'], ['1：４５', '105'], ['2h 30m', '150'], ['30m', '30'],
   ])('stores %s as %s minutes', (input, minutes) => {
     const { td, onCommit, onNavigate } = setup('duration')
-    expect(td.textContent).toBe('1:30')
+    expect(td.textContent).toBe('1h 30m')
     fireEvent.keyDown(td, { key: 'F2' })
     const editor = screen.getByRole('textbox') as HTMLInputElement
-    expect(editor.value).toBe('1:30')
+    expect(editor.value).toBe('1h 30m')
     fireEvent.change(editor, { target: { value: input } })
     fireEvent.keyDown(editor, { key: 'Enter' })
     expect(onCommit).toHaveBeenCalledExactlyOnceWith(minutes)
