@@ -796,6 +796,15 @@ export default function App({ server }: { server?: ServerWorkspace }) {
                 {!showFirstRow && <button
                   aria-label={`Select row ${index + 1}`}
                   aria-pressed={selected.has(r.id)}
+                  draggable={canReorderRows}
+                  title={canReorderRows ? 'Click to select or drag to move row' : 'Select row'}
+                  onDragStart={event => {
+                    draggedRow.current = r
+                    setRangeAnchor(null)
+                    event.dataTransfer.setData('text/plain', r.id)
+                    event.dataTransfer.effectAllowed = 'move'
+                  }}
+                  onDragEnd={stopRowDrag}
                   onClick={() => setSelected(previous => {
                     const next = new Set(previous)
                     if (next.has(r.id)) next.delete(r.id)
@@ -834,16 +843,6 @@ export default function App({ server }: { server?: ServerWorkspace }) {
                   entry={!activeCell && index === 0 && c.id === sheet.columns[0].id}
                   autoFocus={showFirstRow && !activeCell && !headerColumn && index === 0 && c.id === sheet.columns[0].id}
                   main={c.id === sheet.mainColumnId} depth={depth} hasChildren={hasChildren}
-                  rowDrag={canReorderRows && c.id === sheet.mainColumnId ? {
-                    title: 'Drag to move row',
-                    onDragStart: event => {
-                      draggedRow.current = r
-                      setRangeAnchor(null)
-                      event.dataTransfer.setData('text/plain', r.id)
-                      event.dataTransfer.effectAllowed = 'move'
-                    },
-                    onDragEnd: stopRowDrag,
-                  } : undefined}
                   expanded={Boolean(query || filter) || !r.collapsed} canToggle={!query && !filter}
                   onSelect={() => { if (newCell !== key) setNewCell(null); setHeaderColumn(null); setActiveCell(key) }}
                   onOpenThread={trigger => openThread(r.id, trigger)}

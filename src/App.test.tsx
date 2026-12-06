@@ -77,7 +77,8 @@ describe('table selection and column order', () => {
     const { cell, savedRows } = setup('/', workspace => {
       workspace.sheets[0].rows.push({ id: 'grandchild', parentId: 'child', collapsed: false, cells: { title: 'Nested' } })
     })
-    const source = within(cell('Row 2 Title')).getByTitle('Drag to move row')
+    const source = screen.getByRole('button', { name: 'Select row 2' })
+    expect(source.getAttribute('draggable')).toBe('true')
     const target = cell('Last').closest('tr')!
     vi.spyOn(target, 'getBoundingClientRect').mockReturnValue({ top: 10, height: 20 } as DOMRect)
     fireEvent.dragStart(source, { dataTransfer: { setData: vi.fn() } })
